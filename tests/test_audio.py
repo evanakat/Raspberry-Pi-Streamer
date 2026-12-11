@@ -76,5 +76,106 @@ class ConnectedPortsTest(unittest.TestCase):
             self.assertEqual(audio.connected_ports(root), [1])
 
 
+HEADPHONE_USB = """Sink #1
+\tName: alsa_output.platform-bcm2835_audio.stereo-fallback
+\tMute: no
+\t\talsa.card_name = "bcm2835 Headphones"
+Sink #2
+\tName: alsa_output.usb-C-Media_USB_Audio-00.analog-stereo
+\tMute: no
+"""
+
+
+class ChoiceTest(unittest.TestCase):
+    def test_manual_choice(self):
+        sinks = audio.parse_sinks(SINKS + HEADPHONE_USB.replace("Sink #1", "Sink #61").replace("Sink #2", "Sink #62"))
+        self.assertEqual(audio.pick_sink(sinks, [0], "hdmi1")["name"], HDMI1)
+        self.assertIn("bcm2835", audio.pick_sink(sinks, [0], "headphones")["name"])
+        self.assertIn("usb", audio.pick_sink(sinks, [0], "usb")["name"])
+
+    def test_missing_choice(self):
+        self.assertIsNone(audio.pick_sink(audio.parse_sinks(SINKS), [0], "usb"))
+
+    def test_read_choice(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write("# comment\noutput=headphones\n")
+        try:
+            self.assertEqual(audio.read_choice(f.name), "headphones")
+            self.assertEqual(audio.read_choice("/nonexistent"), "auto")
+        finally:
+            os.remove(f.name)
+
+
+def make_edid(cea=None):
+    base = bytearray(b"\x00\xff\xff\xff\xff\xff\xff\x00" + bytes(120))
+    base[126] = 1 if cea is not None else 0
+    audio._checksum(base)
+    out = bytes(base)
+    if cea is not None:
+        out += bytes(audio._checksum(bytearray(cea)))
+    return out
+
+
+def cea_block(data_blocks, flags=0x00, dtds=()):
+    dbc = b"".join(data_blocks)
+    b = bytearray([0x02, 0x03, 4 + len(dbc), flags]) + dbc
+    for d in dtds:
+        b += d
+    return b + bytes(128 - len(b))
+
+
+DTD = bytes([0x02, 0x3A] + [0x11] * 16)
+VIDEO_BLOCK = bytes([(2 << 5) | 2, 0x10, 0x04])
+
+
+class EdidTest(unittest.TestCase):
+    def valid(self, edid):
+        for i in range(0, len(edid), 128):
+            self.assertEqual(sum(edid[i:i + 128]) % 256, 0)
+
+    def test_verdicts(self):
+        self.assertIsNone(audio.edid_audio(b""))
+        self.assertEqual(audio.edid_audio(make_edid()), "dvi")
+        self.assertEqual(audio.edid_audio(make_edid(cea_block([VIDEO_BLOCK]))), "dvi")
+        self.assertEqual(audio.edid_audio(make_edid(cea_block([audio.HDMI_BLOCK]))), "no-audio")
+        self.assertEqual(audio.edid_audio(make_edid(cea_block([audio.HDMI_BLOCK], flags=0x40))), "yes")
+        self.assertEqual(audio.edid_audio(make_edid(cea_block([audio.AUDIO_BLOCK, audio.HDMI_BLOCK]))), "yes")
+
+    def test_patch_dvi_without_extension(self):
+        patched = audio.patch_edid(make_edid())
+        self.assertEqual(len(patched), 256)
+        self.valid(patched)
+        self.assertEqual(audio.edid_audio(patched), "yes")
+
+    def test_patch_keeps_video_and_timings(self):
+        edid = make_edid(cea_block([VIDEO_BLOCK], dtds=[DTD, DTD]))
+        patched = audio.patch_edid(edid)
+        self.valid(patched)
+        self.assertEqual(audio.edid_audio(patched), "yes")
+        cea = patched[128:]
+        self.assertIn(VIDEO_BLOCK, cea)
+        self.assertEqual(cea[cea[2]:cea[2] + 36], DTD + DTD)
+        self.assertEqual(patched[:128], edid[:128])
+
+    def test_patch_drops_timings_that_no_longer_fit(self):
+        edid = make_edid(cea_block([VIDEO_BLOCK], dtds=[DTD] * 6))
+        patched = audio.patch_edid(edid)
+        self.valid(patched)
+        self.assertEqual(audio.edid_audio(patched), "yes")
+
+    def test_patch_leaves_good_edid_saying_yes(self):
+        edid = make_edid(cea_block([audio.AUDIO_BLOCK, audio.HDMI_BLOCK], flags=0x40))
+        self.assertEqual(audio.edid_audio(audio.patch_edid(edid)), "yes")
+
+
+class EldTest(unittest.TestCase):
+    def test_reads_eld(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "card1"))
+            with open(os.path.join(root, "card1", "eld#0"), "w") as f:
+                f.write("monitor_present\t\t1\neld_valid\t\t0\n")
+            self.assertEqual(audio.eld_report(root), {"card1": (True, False)})
+
+
 if __name__ == "__main__":
     unittest.main()
