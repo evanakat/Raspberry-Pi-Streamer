@@ -42,6 +42,11 @@ apt-get install -y --no-install-recommends cage v4l-utils python3 python3-evdev 
 apt-get install -y chromium || apt-get install -y chromium-browser
 # Widevine lets Chromium play DRM-protected streams such as ESPN's.
 apt-get install -y libwidevinecdm0 || echo "Warning: libwidevinecdm0 not available; protected streams may not play." >&2
+# Sound: Pi OS Lite has no sound server, and its default ALSA output is the
+# headphone jack, so the TV gets no sound. PipeWire (with its PulseAudio
+# bridge, which Chromium uses) lets pi-streamer-audio send sound over HDMI.
+apt-get install -y --no-install-recommends pipewire pipewire-pulse wireplumber pulseaudio-utils alsa-utils
+systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service || warn "could not enable PipeWire for users"
 
 step "Copying files to $APP_DIR"
 mkdir -p "$APP_DIR"
@@ -53,6 +58,7 @@ mkdir -p "$APP_DIR/menu/generated"
 chown "$TARGET_USER:$TARGET_USER" "$APP_DIR/menu/generated"
 ln -sf "$APP_DIR/system/pi-streamer-reload" /usr/local/bin/pi-streamer-reload
 ln -sf "$APP_DIR/system/pi-streamer-doctor" /usr/local/bin/pi-streamer-doctor
+ln -sf "$APP_DIR/system/audio.py" /usr/local/bin/pi-streamer-audio
 
 step "Installing the editable site list"
 mkdir -p /etc/pi-streamer
@@ -62,8 +68,8 @@ else
   install -m 644 "$SRC_DIR/config/sites.json" /etc/pi-streamer/sites.json
 fi
 
-step "Giving $TARGET_USER access to the display and input devices"
-usermod -aG video,render,input "$TARGET_USER"
+step "Giving $TARGET_USER access to the display, sound and input devices"
+usermod -aG video,render,input,audio "$TARGET_USER"
 
 step "Enabling console auto-login"
 if command -v raspi-config >/dev/null; then
@@ -77,6 +83,15 @@ CMDLINE=/boot/firmware/cmdline.txt
 [ -f "$CMDLINE" ] || CMDLINE=/boot/cmdline.txt
 if ! grep -q 'video=HDMI-A-1' "$CMDLINE"; then
   sed -i '1 s/$/ video=HDMI-A-1:1920x1080M@60/' "$CMDLINE"
+fi
+
+step "Making sure HDMI sound is not switched off"
+CONFIG=/boot/firmware/config.txt
+[ -f "$CONFIG" ] || CONFIG=/boot/config.txt
+if [ -f "$CONFIG" ] && grep -Eq '^[[:space:]]*dtoverlay=vc4-(f)?kms-v3d.*,noaudio' "$CONFIG"; then
+  cp "$CONFIG" "$CONFIG.pi-streamer.bak"
+  sed -i -E '/^[[:space:]]*dtoverlay=vc4-(f)?kms-v3d/ s/,noaudio//' "$CONFIG"
+  echo "Removed 'noaudio' from the display overlay in $CONFIG (backup: $CONFIG.pi-streamer.bak)"
 fi
 
 step "Enabling the HDMI-CEC service (TV power and remote)"

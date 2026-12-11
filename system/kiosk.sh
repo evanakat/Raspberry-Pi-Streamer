@@ -17,6 +17,11 @@ python3 "${APP_DIR}/system/build_sites.py" \
   "${SITES_CONFIG:-/etc/pi-streamer/sites.json}" \
   "${APP_DIR}/menu/generated/sites.js" || true
 
+# Send sound to the TV over HDMI (whichever port it is on). Runs in the
+# background so the menu is not held up while PipeWire starts.
+mkdir -p "${HOME}/.cache"
+python3 "${APP_DIR}/system/audio.py" >"${HOME}/.cache/pi-streamer-audio.log" 2>&1 &
+
 # If Chromium was killed (power cut, crash), clear the "restore pages?" prompt.
 PREFS="${PROFILE_DIR}/Default/Preferences"
 if [ -f "$PREFS" ]; then
