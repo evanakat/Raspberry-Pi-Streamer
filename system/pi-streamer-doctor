@@ -46,13 +46,48 @@ done
 
 # TV connection
 HDMI_STATUS="$(cat /sys/class/drm/card*-HDMI-A-1/status 2>/dev/null | head -1)"
-if [ "$HDMI_STATUS" = "connected" ]; then ok "TV detected on HDMI 0"; else bad "No TV on HDMI 0 (the port next to USB-C power). Status: ${HDMI_STATUS:-unknown}"; fi
+HDMI1_STATUS="$(cat /sys/class/drm/card*-HDMI-A-2/status 2>/dev/null | head -1)"
+if [ "$HDMI_STATUS" = "connected" ]; then ok "TV detected on HDMI 0"
+elif [ "$HDMI1_STATUS" = "connected" ]; then bad "TV is on HDMI 1: picture and sound work, but the remote and 1080p setting expect HDMI 0 (the port next to USB-C power)"
+else bad "No TV on HDMI 0 (the port next to USB-C power). Status: ${HDMI_STATUS:-unknown}"; fi
 if [ -e /dev/cec0 ]; then
   ok "HDMI-CEC device present"
   PHYS="$(cec-ctl -d /dev/cec0 2>/dev/null | awk -F': *' '/Physical Address/ {print $2; exit}')"
   if [ -n "$PHYS" ] && [ "$PHYS" != "f.f.f.f" ]; then ok "TV answers on CEC (address $PHYS)"; else bad "TV not answering on CEC: turn on CEC in the TV settings (Anynet+, Bravia Sync, SimpLink...)"; fi
 else
   bad "/dev/cec0 missing: is the TV on HDMI 0?"
+fi
+
+# Sound
+for pkg in pipewire pipewire-pulse wireplumber pulseaudio-utils; do
+  dpkg -s "$pkg" >/dev/null 2>&1 || { bad "$pkg missing (no sound on the TV): re-run sudo ./install.sh"; MISSING_AUDIO=1; }
+done
+[ -z "${MISSING_AUDIO:-}" ] && ok "PipeWire sound server installed"
+CONFIG=/boot/firmware/config.txt; [ -f "$CONFIG" ] || CONFIG=/boot/config.txt
+if grep -Eq '^[[:space:]]*dtoverlay=vc4-(f)?kms-v3d.*,noaudio' "$CONFIG" 2>/dev/null; then
+  bad "HDMI sound is switched off by 'noaudio' in $CONFIG: re-run sudo ./install.sh, then reboot"
+fi
+# PipeWire runs per user, so ask it as the kiosk user.
+AUDIO_USER="${SUDO_USER:-$(id -un)}"
+if [ "$AUDIO_USER" = root ]; then
+  note "run as your normal user (or with sudo) to check where sound goes"
+elif [ -f "$APP_DIR/system/audio.py" ]; then
+  AUDIO_UID="$(id -u "$AUDIO_USER")"
+  if [ "$(id -u)" -eq 0 ]; then RUN_AS=(sudo -u "$AUDIO_USER" env XDG_RUNTIME_DIR="/run/user/$AUDIO_UID"); else RUN_AS=(); fi
+  WOULD="$("${RUN_AS[@]}" python3 "$APP_DIR/system/audio.py" --status 2>&1 | tail -1)"
+  DEFAULT="$("${RUN_AS[@]}" pactl get-default-sink 2>/dev/null)"
+  case "$WOULD" in
+    "Would send sound to"*)
+      SINK="${WOULD##*: }"
+      if [ "$DEFAULT" = "$SINK" ]; then
+        MUTED="$("${RUN_AS[@]}" pactl get-sink-mute "$SINK" 2>/dev/null)"
+        if [ "$MUTED" = "Mute: yes" ]; then bad "Sound goes to the TV but is muted: run pi-streamer-audio"
+        else ok "Sound goes to the TV over ${WOULD#Would send sound to }"; fi
+      else
+        bad "Sound goes to ${DEFAULT:-nothing}, not the TV: run pi-streamer-audio (as $AUDIO_USER)"
+      fi ;;
+    *) bad "Sound: $WOULD" ;;
+  esac
 fi
 
 # Auto-login and kiosk
