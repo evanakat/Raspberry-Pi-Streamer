@@ -42,7 +42,7 @@ ESPN's streams are DRM-protected. The installer adds Widevine
    ```
 
 3. Check everything with `pi-streamer-doctor`. It checks each part (software,
-   Widevine, site list, services, TV connection, CEC, internet) and tells you
+   Widevine, site list, services, TV connection, CEC, sound, internet) and tells you
    what to fix.
 4. Reboot: `sudo reboot`
 
