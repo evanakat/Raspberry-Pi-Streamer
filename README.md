@@ -86,6 +86,7 @@ never overwrites your edited list.
 | Site list | `config/sites.json`, `system/build_sites.py` | Default list, and the script that checks it and feeds it to the menu |
 | Menu | `menu/index.html` | The page the kiosk shows |
 | Remote | `system/remote.py` | Turns TV remote buttons into keys the browser understands |
+| Sound | `system/audio.py` | Sends sound to the TV's HDMI port through PipeWire (`pi-streamer-audio`) |
 
 SSH logins are not affected by the kiosk; it only runs on the physical console.
 
@@ -95,5 +96,9 @@ SSH logins are not affected by the kiosk; it only runs on the physical console.
 
 - **TV doesn't turn on or switch input:** check CEC is enabled on the TV, the
   cable is in HDMI 0, then run `sudo systemctl status pi-streamer-cec`.
+- **No sound on the TV:** run `pi-streamer-audio`, which sends sound to the
+  HDMI port the TV is on and turns it up. `pactl list short sinks` lists the
+  outputs, and `speaker-test -D pulse -c 2 -t wav -l 1` plays a test voice.
+  Also check the TV isn't muted and the ESPN player's speaker icon is on.
 - **See what the remote sends:** `cec-ctl -d /dev/cec0 --monitor` and press buttons.
 - **Get a normal console:** press Ctrl+Alt+F2 on a USB keyboard.

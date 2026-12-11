@@ -2,7 +2,7 @@
 # Removes Pi Streamer and puts the Pi back to a normal console boot.
 #   sudo ./uninstall.sh          keeps your /etc/pi-streamer/sites.json
 #   sudo ./uninstall.sh --purge  removes it too
-# Installed packages (Chromium, cage, ...) are left in place.
+# Installed packages (Chromium, cage, PipeWire, ...) are left in place.
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -27,7 +27,7 @@ fi
 
 echo "==> Removing files"
 rm -rf /opt/pi-streamer
-rm -f /usr/local/bin/pi-streamer-reload /usr/local/bin/pi-streamer-doctor
+rm -f /usr/local/bin/pi-streamer-reload /usr/local/bin/pi-streamer-doctor /usr/local/bin/pi-streamer-audio
 rm -rf "$TARGET_HOME/.config/pi-streamer-chromium"
 if [ "${1:-}" = "--purge" ]; then
   rm -rf /etc/pi-streamer
