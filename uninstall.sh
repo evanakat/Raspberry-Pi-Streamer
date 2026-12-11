@@ -32,13 +32,14 @@ rm -rf "$TARGET_HOME/.config/pi-streamer-chromium"
 if [ "${1:-}" = "--purge" ]; then
   rm -rf /etc/pi-streamer
 else
-  echo "Kept /etc/pi-streamer/sites.json (use --purge to remove it)"
+  echo "Kept /etc/pi-streamer (your site list and sound setting; use --purge to remove it)"
 fi
 
 echo "==> Restoring normal boot"
 for f in /boot/firmware/cmdline.txt /boot/cmdline.txt; do
-  [ -f "$f" ] && sed -i 's/ video=HDMI-A-1:1920x1080M@60//' "$f"
+  [ -f "$f" ] && sed -i -E 's/ video=HDMI-A-1:1920x1080M@60//; s/ drm\.edid_firmware=[^ ]*//' "$f"
 done
+rm -f /lib/firmware/edid/pi-streamer-hdmi*.bin
 if command -v raspi-config >/dev/null; then
   raspi-config nonint do_boot_behaviour B1   # console, login required
 fi

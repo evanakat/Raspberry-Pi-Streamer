@@ -86,7 +86,7 @@ never overwrites your edited list.
 | Site list | `config/sites.json`, `system/build_sites.py` | Default list, and the script that checks it and feeds it to the menu |
 | Menu | `menu/index.html` | The page the kiosk shows |
 | Remote | `system/remote.py` | Turns TV remote buttons into keys the browser understands |
-| Sound | `system/audio.py` | Sends sound to the TV's HDMI port through PipeWire (`pi-streamer-audio`) |
+| Sound | `system/audio.py` | Sends sound to the TV's HDMI port through PipeWire; test, pick or force outputs (`pi-streamer-audio`) |
 
 SSH logins are not affected by the kiosk; it only runs on the physical console.
 
@@ -96,9 +96,18 @@ SSH logins are not affected by the kiosk; it only runs on the physical console.
 
 - **TV doesn't turn on or switch input:** check CEC is enabled on the TV, the
   cable is in HDMI 0, then run `sudo systemctl status pi-streamer-cec`.
-- **No sound on the TV:** run `pi-streamer-audio`, which sends sound to the
-  HDMI port the TV is on and turns it up. `pactl list short sinks` lists the
-  outputs, and `speaker-test -D pulse -c 2 -t wav -l 1` plays a test voice.
-  Also check the TV isn't muted and the ESPN player's speaker icon is on.
+- **No sound on the TV:** work through these over SSH, as your normal user:
+  1. `pi-streamer-audio --status` says what the TV tells the Pi about sound.
+     If it says the TV doesn't take sound or looks like a DVI monitor, run
+     `sudo pi-streamer-audio --force-edid` and `sudo reboot`. This makes the
+     Pi send HDMI sound anyway (undo with `--unforce-edid`). Trying another
+     HDMI input on the TV can also help; some are PC/DVI inputs.
+  2. `pi-streamer-audio --test` plays a test voice on every output in turn.
+     Pick the one you heard with `sudo pi-streamer-audio --use hdmi0`
+     (or `hdmi1`, `headphones`, `usb`), then `sudo reboot`.
+  3. No HDMI sound at all? Plug speakers into the headphone jack or a USB
+     sound card and use `--use headphones` or `--use usb`.
+  Also check the TV isn't muted, its sound output is set to TV speakers,
+  and the ESPN player's speaker icon is on.
 - **See what the remote sends:** `cec-ctl -d /dev/cec0 --monitor` and press buttons.
 - **Get a normal console:** press Ctrl+Alt+F2 on a USB keyboard.

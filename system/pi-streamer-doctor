@@ -74,17 +74,28 @@ if [ "$AUDIO_USER" = root ]; then
 elif [ -f "$APP_DIR/system/audio.py" ]; then
   AUDIO_UID="$(id -u "$AUDIO_USER")"
   if [ "$(id -u)" -eq 0 ]; then RUN_AS=(sudo -u "$AUDIO_USER" env XDG_RUNTIME_DIR="/run/user/$AUDIO_UID"); else RUN_AS=(); fi
-  WOULD="$("${RUN_AS[@]}" python3 "$APP_DIR/system/audio.py" --status 2>&1 | tail -1)"
+  STATUS="$("${RUN_AS[@]}" python3 "$APP_DIR/system/audio.py" --status 2>&1)"
+  # What the TV itself says about sound (its EDID).
+  while IFS= read -r line; do
+    case "$line" in
+      "TV on HDMI"*"takes HDMI sound"*) ok "$line" ;;
+      "TV on HDMI"*) bad "$line Fix: sudo pi-streamer-audio --force-edid, then reboot" ;;
+    esac
+  done <<<"$STATUS"
+  if grep -q 'drm.edid_firmware=' /boot/firmware/cmdline.txt /boot/cmdline.txt 2>/dev/null; then
+    note "HDMI sound is forced on (undo: sudo pi-streamer-audio --unforce-edid)"
+  fi
+  WOULD="$(printf '%s\n' "$STATUS" | tail -1)"
   DEFAULT="$("${RUN_AS[@]}" pactl get-default-sink 2>/dev/null)"
   case "$WOULD" in
     "Would send sound to"*)
       SINK="${WOULD##*: }"
       if [ "$DEFAULT" = "$SINK" ]; then
         MUTED="$("${RUN_AS[@]}" pactl get-sink-mute "$SINK" 2>/dev/null)"
-        if [ "$MUTED" = "Mute: yes" ]; then bad "Sound goes to the TV but is muted: run pi-streamer-audio"
-        else ok "Sound goes to the TV over ${WOULD#Would send sound to }"; fi
+        if [ "$MUTED" = "Mute: yes" ]; then bad "Sound output is muted: run pi-streamer-audio"
+        else ok "Sound goes to ${WOULD#Would send sound to }"; fi
       else
-        bad "Sound goes to ${DEFAULT:-nothing}, not the TV: run pi-streamer-audio (as $AUDIO_USER)"
+        bad "Sound goes to ${DEFAULT:-nothing}, not ${SINK}: run pi-streamer-audio (as $AUDIO_USER)"
       fi ;;
     *) bad "Sound: $WOULD" ;;
   esac
