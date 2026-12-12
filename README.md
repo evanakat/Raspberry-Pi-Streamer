@@ -2,13 +2,14 @@
 
 Turns a Raspberry Pi 4 into a sports box for your TV. It boots straight into
 [ESPN Watch](https://www.espn.com/watch/) full screen, and you scroll and pick
-a game with your normal TV remote over HDMI-CEC.
+a game with your TV remote over HDMI-CEC, a phone remote page served by the
+Pi, or a cheap USB air-mouse remote.
 
 ## Signing in to ESPN (once)
 
 Most live games on ESPN Watch need a sign-in: either your TV provider, or an
-ESPN subscription. Plug a USB keyboard into the Pi the first time, open a
-game, and sign in when ESPN asks. The Pi remembers the sign-in after that.
+ESPN subscription. Use the phone remote's text box (or plug a USB
+keyboard into the Pi) the first time, open a game, and sign in when ESPN asks. The Pi remembers the sign-in after that.
 
 ## Status
 
@@ -21,8 +22,10 @@ game, and sign in when ESPN asks. The Pi remembers the sign-in after that.
 
 - Raspberry Pi 4 (2 GB or more), power supply, microSD card (16 GB or more)
 - Micro-HDMI to HDMI cable, plugged into **HDMI 0** (the port next to the USB-C power port)
-- A TV with HDMI-CEC turned on. Brands name it differently: Anynet+ (Samsung),
-  Bravia Sync (Sony), SimpLink (LG), EasyLink (Philips), CEC (most others).
+- A way to control it: a TV with working HDMI-CEC (Anynet+ on Samsung, Bravia
+  Sync on Sony, SimpLink on LG, EasyLink on Philips, CEC Function on Hisense),
+  a phone on the same Wi-Fi, or a cheap USB air-mouse remote. See
+  [Controlling it](#controlling-it-three-ways).
 
 ## Install
 
@@ -46,7 +49,17 @@ After the reboot the TV should turn on, switch to the Pi, and open ESPN Watch.
 To remove Pi Streamer and go back to a normal console boot:
 `sudo ./uninstall.sh` (add `--purge` to also delete your site list).
 
-## Using the TV remote
+## Controlling it: three ways
+
+Pick whichever works with your TV. All three can be used at the same time.
+
+| Option | Needs | Good for |
+| --- | --- | --- |
+| **TV remote** (HDMI-CEC) | A TV whose CEC passes remote buttons to the Pi | No extra gadgets, when the TV cooperates |
+| **Phone remote** | A phone on the same Wi-Fi | Works on any TV; has a touchpad and a keyboard for signing in |
+| **USB or 2.4 GHz air-mouse remote** | A cheap remote with a USB dongle | A real remote in your hand when CEC doesn't work |
+
+### TV remote (HDMI-CEC)
 
 | Button | What it does |
 | --- | --- |
@@ -56,9 +69,64 @@ To remove Pi Streamer and go back to a normal console boot:
 | Home / Menu | Return to the Pi Streamer menu from anywhere |
 | Play / Pause | Play or pause the video |
 
-Button names vary by TV. If one does nothing, run `sudo systemctl stop pi-streamer-remote`,
-then `cec-ctl -d /dev/cec0 --monitor`, press it, and note what the TV sends. The
-mapping lives in `KEYMAP` in `system/remote.py`.
+CEC is hit and miss. Many TVs (including some Hisense models) don't pass remote
+buttons to a computer, or only do so on some HDMI inputs. If the TV's CEC
+device list doesn't show "Pi Streamer", or the buttons do nothing:
+
+1. In the TV settings, turn CEC on (Hisense calls it **CEC Function**; Samsung
+   Anynet+, Sony Bravia Sync, LG SimpLink, Philips EasyLink). Make sure the
+   cable is in **HDMI 0** on the Pi (next to the USB-C power port). Try another
+   HDMI input on the TV too: on some TVs only one input has CEC.
+2. Run `sudo pi-streamer-doctor` and fix anything marked FAIL.
+3. Run `sudo pi-streamer-remote-debug`, press OK, arrows and Back on the TV
+   remote when it asks, and look for `USER_CONTROL_PRESSED` lines. If none
+   appear, the TV is not sending its remote to the Pi, and the phone remote
+   or an air mouse is the way to go.
+4. Still nothing? Some TVs only talk to devices that say they are older
+   (CEC 1.4) or that send a vendor ID. Uncomment `CEC_VERSION=1.4` and/or
+   `CEC_VENDOR_ID=0x001582` in `/etc/pi-streamer/remote.env`, then
+   `sudo systemctl restart pi-streamer-cec pi-streamer-remote` and turn the TV
+   off and on.
+
+Useful commands while testing (over SSH):
+
+```bash
+cec-ctl -d /dev/cec0                       # the Pi's CEC address and registration
+sudo cec-ctl -d /dev/cec0 -S               # every device the TV knows on CEC
+sudo cec-ctl -d /dev/cec0 --to 0 --give-device-power-status   # does the TV answer?
+sudo cec-ctl -d /dev/cec0 --monitor        # what the TV sends as you press buttons
+sudo journalctl -u pi-streamer-remote -f   # what the Pi does with each button
+```
+
+`cec-client` (from the `cec-utils` package) is not needed and is not
+installed. If you install it to experiment, stop `pi-streamer-remote` first
+and don't leave `cec-client` running, because it takes over the CEC port.
+
+The button mapping lives in `KEYMAP` in `system/remote.py`.
+
+### Phone remote
+
+Open **http://&lt;pi-address&gt;:8080** on a phone on the same Wi-Fi
+(`pi-streamer-doctor` prints the exact address; `hostname -I` shows the Pi's
+IP). Add it to your home screen so it opens like an app.
+
+It has the arrows, OK, Back, Home, Play/Pause and scroll buttons, a touchpad
+(drag to move the pointer, tap to click, drag the strip on the right to
+scroll), and a text box that types on the TV, which is the easiest way to
+sign in to ESPN.
+
+Only devices on your home network can use it. To turn it off or change the
+port, edit `WEB_REMOTE` / `WEB_REMOTE_PORT` in `/etc/pi-streamer/remote.env`,
+then `sudo systemctl restart pi-streamer-remote`.
+
+### USB or 2.4 GHz air-mouse remote
+
+Any remote that comes with its own USB dongle works without setup, because
+the Pi sees it as a keyboard and mouse. Search for "2.4G air mouse remote"
+(for example the G20S, G10S or MX3 types); avoid Bluetooth-only ones, which
+need pairing. They have arrows, OK, Back and Home buttons and a motion
+pointer, so you can also click things the arrows can't reach. Home opens the
+Pi Streamer menu (set by `config/chromium-policy.json`).
 
 ## Changing the sites in the menu
 
@@ -86,6 +154,9 @@ never overwrites your edited list.
 | Site list | `config/sites.json`, `system/build_sites.py` | Default list, and the script that checks it and feeds it to the menu |
 | Menu | `menu/index.html` | The page the kiosk shows |
 | Remote | `system/remote.py` | Turns TV remote buttons into keys the browser understands |
+| CEC answers | `system/cecfollower.py` | Answers the TV's CEC questions (menu, power, active input) and reads its buttons directly |
+| Phone remote | `system/webremote.py`, `system/web-remote.html` | The remote page on port 8080 |
+| Remote settings | `config/remote.env` | Copied to `/etc/pi-streamer/remote.env`; phone remote port, CEC options |
 | Sound | `system/audio.py` | Sends sound to the TV's HDMI port through PipeWire (`pi-streamer-audio`) |
 
 SSH logins are not affected by the kiosk; it only runs on the physical console.
@@ -100,5 +171,6 @@ SSH logins are not affected by the kiosk; it only runs on the physical console.
   HDMI port the TV is on and turns it up. `pactl list short sinks` lists the
   outputs, and `speaker-test -D pulse -c 2 -t wav -l 1` plays a test voice.
   Also check the TV isn't muted and the ESPN player's speaker icon is on.
-- **See what the remote sends:** `cec-ctl -d /dev/cec0 --monitor` and press buttons.
+- **TV remote does nothing:** see [TV remote (HDMI-CEC)](#tv-remote-hdmi-cec); `sudo pi-streamer-remote-debug`
+  collects everything into `~/pi-streamer-remote-debug.txt`. Meanwhile use the phone remote.
 - **Get a normal console:** press Ctrl+Alt+F2 on a USB keyboard.

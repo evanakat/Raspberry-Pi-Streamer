@@ -52,11 +52,52 @@ elif [ "$HDMI1_STATUS" = "connected" ]; then bad "TV is on HDMI 1: picture and s
 else bad "No TV on HDMI 0 (the port next to USB-C power). Status: ${HDMI_STATUS:-unknown}"; fi
 if [ -e /dev/cec0 ]; then
   ok "HDMI-CEC device present"
-  PHYS="$(cec-ctl -d /dev/cec0 2>/dev/null | awk -F': *' '/Physical Address/ {print $2; exit}')"
-  if [ -n "$PHYS" ] && [ "$PHYS" != "f.f.f.f" ]; then ok "TV answers on CEC (address $PHYS)"; else bad "TV not answering on CEC: turn on CEC in the TV settings (Anynet+, Bravia Sync, SimpLink...)"; fi
+  CEC_INFO="$(cec-ctl -d /dev/cec0 2>/dev/null)"
+  PHYS="$(printf '%s\n' "$CEC_INFO" | awk -F': *' '/Physical Address/ {print $2; exit}')"
+  LA_MASK="$(printf '%s\n' "$CEC_INFO" | awk -F': *' '/Logical Address Mask/ {print $2; exit}')"
+  if [ -n "$PHYS" ] && [ "$PHYS" != "f.f.f.f" ]; then ok "TV gave the Pi a CEC address ($PHYS)"
+  else bad "No CEC address from the TV: turn on CEC in the TV settings (Hisense calls it CEC Function) and use HDMI 0 on the Pi"; fi
+  if [ -n "$LA_MASK" ] && [ "$LA_MASK" != "0x0000" ]; then ok "Pi registered on CEC as a playback device"
+  else bad "Pi is not registered on CEC: sudo systemctl restart pi-streamer-cec, then sudo journalctl -u pi-streamer-cec -n 20"; fi
+  if [ "$(id -u)" -eq 0 ]; then
+    if timeout 5 cec-ctl -d /dev/cec0 -s --to 0 --give-device-power-status 2>/dev/null | grep -q 'pwr-state'; then
+      ok "TV answers on CEC"
+    else
+      bad "TV does not answer on CEC: the remote can't work over HDMI on this TV/port. Use the phone remote or a USB air mouse (see README)"
+    fi
+  else
+    note "run with sudo to check that the TV answers on CEC"
+  fi
+  OTHERS="$(pgrep -a -f 'cec-client|cec-follower|kodi' 2>/dev/null)"
+  [ -n "$OTHERS" ] && bad "Another program is using CEC and may take the remote's buttons: $OTHERS"
 else
   bad "/dev/cec0 missing: is the TV on HDMI 0?"
 fi
+
+# Remote control
+if [ -e /dev/uinput ]; then ok "Virtual keyboard support (uinput) present"; else bad "/dev/uinput missing: sudo modprobe uinput"; fi
+KDEV="$(python3 - "$APP_DIR/system" 2>/dev/null <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import evdev, remote
+dev = remote.find_device(evdev)
+print(dev.name if dev else "")
+PY
+)"
+if [ -n "$KDEV" ]; then ok "Kernel CEC remote device: $KDEV"
+else note "no kernel CEC remote device (or it's in use); the remote service reads CEC directly instead"; fi
+if [ -r /etc/pi-streamer/remote.env ]; then
+  # shellcheck disable=SC1091
+  . /etc/pi-streamer/remote.env
+fi
+if [ "${WEB_REMOTE:-on}" = off ]; then
+  note "Phone remote is turned off (WEB_REMOTE=off in /etc/pi-streamer/remote.env)"
+elif command -v curl >/dev/null && curl -fsS -m 3 "http://127.0.0.1:${WEB_REMOTE_PORT:-8080}/health" >/dev/null 2>&1; then
+  ok "Phone remote: open http://$(hostname -I 2>/dev/null | awk '{print $1}'):${WEB_REMOTE_PORT:-8080} on a phone on the same Wi-Fi"
+else
+  bad "Phone remote not answering on port ${WEB_REMOTE_PORT:-8080}: sudo journalctl -u pi-streamer-remote -n 20"
+fi
+note "To see what the TV remote sends: sudo pi-streamer-remote-debug"
 
 # Sound
 for pkg in pipewire pipewire-pulse wireplumber pulseaudio-utils; do

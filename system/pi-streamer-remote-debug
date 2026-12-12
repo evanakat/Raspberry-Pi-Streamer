@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Collects everything needed to see why the TV remote doesn't reach the Pi.
+#   sudo pi-streamer-remote-debug
+# Press buttons on the TV remote when it asks. Writes the report to
+# ~/pi-streamer-remote-debug.txt as well as the screen.
+set -uo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Please run with sudo: sudo pi-streamer-remote-debug" >&2
+  exit 1
+fi
+
+DEV="${CEC_DEVICE:-/dev/cec0}"
+OUT_USER="${SUDO_USER:-root}"
+OUT_FILE="$(getent passwd "$OUT_USER" | cut -d: -f6)/pi-streamer-remote-debug.txt"
+SECS="${1:-20}"
+
+section() { printf '\n===== %s =====\n' "$*"; }
+
+{
+  section "System"
+  tr -d '\0' </proc/device-tree/model 2>/dev/null; echo
+  uname -r
+  grep -E '^[[:space:]]*dtoverlay=vc4' /boot/firmware/config.txt /boot/config.txt 2>/dev/null
+
+  section "HDMI ports"
+  for s in /sys/class/drm/card*-HDMI-A-*/status; do echo "$s: $(cat "$s")"; done
+
+  section "CEC devices"
+  ls -l /dev/cec* 2>&1
+  cec-ctl --list-devices 2>&1
+
+  section "CEC adapter ($DEV)"
+  cec-ctl -d "$DEV" 2>&1
+
+  section "Who is on the CEC bus (topology)"
+  timeout 30 cec-ctl -d "$DEV" -s -S 2>&1
+
+  section "Does the TV answer? (power status of the TV)"
+  timeout 10 cec-ctl -d "$DEV" -s --to 0 --give-device-power-status 2>&1
+
+  section "TV vendor and CEC version"
+  timeout 10 cec-ctl -d "$DEV" -s --to 0 --give-device-vendor-id 2>&1
+  timeout 10 cec-ctl -d "$DEV" -s --to 0 --get-cec-version 2>&1
+
+  section "Other programs using CEC (these can steal the remote)"
+  pgrep -a -f 'cec-client|cec-follower|kodi|libcec' || echo "none"
+
+  section "Services"
+  systemctl --no-pager status pi-streamer-cec pi-streamer-remote 2>&1 | head -40
+  journalctl --no-pager -b -u pi-streamer-cec -u pi-streamer-remote -n 40 2>&1
+
+  section "Kernel messages about CEC and the remote keymap"
+  dmesg 2>/dev/null | grep -iE 'cec|rc-core|rc_core|keymap' | tail -20
+
+  section "Input devices"
+  grep -E '^N: Name=' /proc/bus/input/devices
+  ls /dev/uinput 2>&1
+  lsmod | grep -E '^(rc_cec|uinput|cec)\b' || echo "(no rc_cec / uinput module listed; may be built in)"
+} 2>&1 | tee "$OUT_FILE"
+
+{
+  section "Live test: press buttons on the TV remote now (${SECS}s)"
+  echo "Press OK, the arrows, Back and Home on the TV remote. Lines below show what the TV sends."
+  timeout "$SECS" cec-ctl -d "$DEV" -s --monitor 2>&1
+  echo "(monitor finished)"
+
+  section "Service log during the test"
+  journalctl --no-pager -u pi-streamer-remote --since "-$((SECS + 5))s" 2>&1 | tail -30
+} 2>&1 | tee -a "$OUT_FILE"
+
+chown "$OUT_USER" "$OUT_FILE" 2>/dev/null || true
+echo
+echo "Saved to $OUT_FILE"
+echo "If no USER_CONTROL_PRESSED lines appeared while you pressed buttons, the TV is not sending"
+echo "its remote to the Pi: use the phone remote (http://$(hostname -I 2>/dev/null | awk '{print $1}'):8080) or a USB air mouse."
