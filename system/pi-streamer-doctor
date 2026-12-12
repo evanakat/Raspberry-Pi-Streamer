@@ -135,7 +135,8 @@ fi
 VPN_CURRENT="$(cat /var/lib/pi-streamer/vpn-current 2>/dev/null)"
 VPN_COUNT="$(find /etc/pi-streamer/vpn -maxdepth 1 \( -name '*.conf' -o -name '*.ovpn' \) 2>/dev/null | wc -l)"
 if [ -z "$VPN_CURRENT" ]; then
-  note "VPN off ($VPN_COUNT location config(s) in /etc/pi-streamer/vpn)"
+  if [ -e /etc/pi-streamer/vpn/pia-login.txt ]; then note "VPN off (PIA login saved; pick a state with sudo pi-streamer-vpn use <state>)"
+  else note "VPN off ($VPN_COUNT location config(s); for every US state: sudo pi-streamer-vpn pia-login)"; fi
 else
   if ! systemctl is-active --quiet NetworkManager; then bad "VPN needs NetworkManager, which is not running"; fi
   if nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx pi-streamer-vpn; then

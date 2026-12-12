@@ -195,5 +195,53 @@ class UseTest(unittest.TestCase):
         self.assertIsNone(vpn.saved_choice())
 
 
+class PiaChoiceTest(UseTest):
+    REGIONS = [{"name": "texas", "label": "Texas", "id": "us_texas", "geo": True,
+                "servers": [{"ip": "198.51.100.10", "cn": "texas401"}]},
+               {"name": "montana", "label": "Montana", "id": "us_montana", "geo": True,
+                "servers": [{"ip": "198.51.100.40", "cn": "montana401"}]}]
+
+    def setUp(self):
+        super().setUp()
+        import json
+        self.old_cache, self.old_build = vpn.pia.CACHE_FILE, vpn.pia.build_config
+        vpn.pia.CACHE_FILE = os.path.join(self.dir.name, "pia.json")
+        with open(vpn.pia.CACHE_FILE, "w") as f:
+            json.dump({"fetched": 9e18, "regions": self.REGIONS}, f)
+        vpn.pia.save_login(vpn.VPN_DIR, "p123", "pw")
+        self.built = []
+
+        def build(region, vpn_dir, run):
+            self.built.append(region["name"])
+            return WG.replace("us-dal-wg-001.example.net:51820", region["servers"][0]["ip"] + ":1337")
+        vpn.pia.build_config = build
+
+    def tearDown(self):
+        vpn.pia.CACHE_FILE, vpn.pia.build_config = self.old_cache, self.old_build
+        super().tearDown()
+
+    def test_pia_regions_listed_files_win(self):
+        got = [(c["name"], c["kind"]) for c in vpn.list_choices()]
+        self.assertEqual(got, [("montana", "pia"), ("ohio", "openvpn"), ("texas", "wireguard")])
+
+    def test_use_pia_region(self):
+        run = FakeRun()
+        choice = vpn.use("montana", run=run)
+        self.assertEqual((choice["kind"], self.built), ("pia", ["montana"]))
+        cmds = [" ".join(c) for c in run.calls]
+        self.assertTrue(any("connection import type wireguard" in c for c in cmds))
+        nft = next(c for c in run.calls if c[:2] == ["nft", "-f"])
+        self.assertIsNotNone(nft)
+        self.assertEqual(vpn.saved_choice(), "montana")
+
+    def test_pia_failure_forgets(self):
+        def broken(region, vpn_dir, run):
+            raise vpn.pia.PiaError("PIA didn't accept that username and password")
+        vpn.pia.build_config = broken
+        with self.assertRaises(vpn.VpnError):
+            vpn.use("montana", run=FakeRun())
+        self.assertIsNone(vpn.saved_choice())
+
+
 if __name__ == "__main__":
     unittest.main()

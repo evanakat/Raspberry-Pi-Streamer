@@ -42,8 +42,11 @@
     #vpnstate { font-size: 15px; margin-bottom: 10px; line-height: 1.4; }
     #vpnstate b { color: #6fcf97; font-weight: 600; }
     #vpnstate.warn b { color: #ffb86b; }
-    #vpnlist button.on { background: #1f5f3f; }
-    #vpnlist button:disabled, #vpnoff:disabled { opacity: .5; }
+    #vpnpick { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; }
+    #vpnpick select { font: inherit; font-size: 17px; color: inherit; background: #131c26;
+      border: 1px solid #263545; border-radius: 12px; padding: 12px; min-width: 0; }
+    #vpnpick button { padding: 0 18px; background: #2a5d9f; }
+    #vpnpick :disabled, #vpnoff:disabled { opacity: .5; }
     small { color: #6f8297; font-size: 13px; display: block; margin-top: 6px; }
   </style>
 </head>
@@ -99,12 +102,15 @@
 
   <h2>Location (VPN)</h2>
   <div id="vpnstate">Checking&hellip;</div>
-  <div class="row r2" id="vpnlist"></div>
+  <form id="vpnpick">
+    <select id="vpnselect" aria-label="VPN location"></select>
+    <button type="submit">Connect</button>
+  </form>
   <div class="row r2">
     <button id="vpnoff">VPN off (home)</button>
     <button id="vpncheck">Where am I?</button>
   </div>
-  <small id="vpnhelp">Add VPN locations by putting config files in /etc/pi-streamer/vpn on the Pi (see the README).</small>
+  <small id="vpnhelp">No VPN locations yet. On the Pi, run <code>sudo pi-streamer-vpn pia-login</code> once with your Private Internet Access login, and every US state shows up here (see the README).</small>
 
   <script>
     const statusEl = document.getElementById("status");
@@ -205,7 +211,8 @@
 
     // VPN: pick which US state websites think the TV is in.
     const vpnState = document.getElementById("vpnstate");
-    const vpnList = document.getElementById("vpnlist");
+    const vpnPick = document.getElementById("vpnpick");
+    const vpnSelect = document.getElementById("vpnselect");
     const vpnOff = document.getElementById("vpnoff");
     let vpnBusy = false;
     function place(loc) {
@@ -221,21 +228,23 @@
       vpnState.innerHTML = text;
       vpnState.querySelector("b").textContent = where;
       vpnState.className = v.current && !v.connected ? "warn" : "";
-      vpnList.innerHTML = "";
+      const keep = vpnSelect.value;
+      vpnSelect.innerHTML = "";
       v.choices.forEach(c => {
-        const b = document.createElement("button");
-        b.textContent = c.label;
-        if (c.name === v.current && v.connected) b.className = "on";
-        b.addEventListener("click", () => switchVpn(c.name, c.label));
-        vpnList.appendChild(b);
+        const o = document.createElement("option");
+        o.value = c.name;
+        o.textContent = c.label + (c.name === v.current ? " (current)" : "");
+        vpnSelect.appendChild(o);
       });
+      vpnSelect.value = v.current || keep || (v.choices[0] && v.choices[0].name) || "";
+      vpnPick.style.display = v.choices.length ? "" : "none";
       document.getElementById("vpnhelp").style.display = v.choices.length ? "none" : "";
       vpnOff.disabled = !v.current;
     }
     function setVpnBusy(on) {
       vpnBusy = on;
-      vpnList.querySelectorAll("button").forEach(b => { b.disabled = on; });
-      vpnOff.disabled = on;
+      vpnPick.querySelectorAll("select, button").forEach(b => { b.disabled = on; });
+      if (on) vpnOff.disabled = true;  // showVpn sets it again afterwards
     }
     function loadVpn() {
       vpnState.textContent = "Checking…";
@@ -251,6 +260,11 @@
         .catch(err => { vpnState.textContent = err.message; setTimeout(loadVpn, 3000); })
         .finally(() => setVpnBusy(false));
     }
+    vpnPick.addEventListener("submit", ev => {
+      ev.preventDefault();
+      const o = vpnSelect.selectedOptions[0];
+      if (o) switchVpn(o.value, o.textContent.replace(" (current)", ""));
+    });
     vpnOff.addEventListener("click", () => switchVpn("off"));
     document.getElementById("vpncheck").addEventListener("click", loadVpn);
     loadVpn();

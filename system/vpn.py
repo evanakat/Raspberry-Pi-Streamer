@@ -30,6 +30,8 @@ import sys
 import time
 import urllib.request
 
+import pia
+
 VPN_DIR = os.environ.get("PI_STREAMER_VPN_DIR", "/etc/pi-streamer/vpn")
 STATE_FILE = os.environ.get("PI_STREAMER_VPN_STATE", "/var/lib/pi-streamer/vpn-current")
 SETTINGS_FILE = os.environ.get("PI_STREAMER_VPN_SETTINGS", "/etc/pi-streamer/vpn.env")
@@ -46,8 +48,7 @@ LAN_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "25
 LAN_V6 = ["fe80::/10", "fc00::/7", "ff00::/8"]
 
 
-class VpnError(Exception):
-    pass
+VpnError = pia.VpnError   # one error class, so PIA problems are VPN problems too
 
 
 # ---------- config files ----------
@@ -57,8 +58,9 @@ def label(name):
     return " ".join(w.capitalize() for w in re.split(r"[-_]+", name) if w)
 
 
-def list_choices(vpn_dir=None):
-    """Usable config files, sorted: [{"name", "label", "kind", "path"}]."""
+def list_choices(vpn_dir=None, pia_regions=None):
+    """Locations you can pick, sorted: config files [{"name", "label", "kind", "path"}]
+    plus, with a PIA login, PIA regions [{"name", "label", "kind": "pia", "region"}]."""
     vpn_dir = vpn_dir or VPN_DIR
     try:
         entries = sorted(os.listdir(vpn_dir))
@@ -74,6 +76,14 @@ def list_choices(vpn_dir=None):
         seen.add(name)
         out.append({"name": name, "label": label(name), "kind": kind,
                     "path": os.path.join(vpn_dir, entry)})
+    # With a PIA login saved, every PIA US region is a choice too (files win on a name clash).
+    if pia.have_login(vpn_dir):
+        for region in (pia_regions if pia_regions is not None else pia.cached_regions()):
+            if region["name"] not in seen and NAME_RE.match(region["name"]):
+                seen.add(region["name"])
+                out.append({"name": region["name"], "label": region["label"], "kind": "pia",
+                            "region": region})
+        out.sort(key=lambda c: c["label"].lower())
     return out
 
 
@@ -83,8 +93,12 @@ def find_choice(name, vpn_dir=None):
     for choice in list_choices(vpn_dir):
         if choice["name"] == name:
             return choice
+    if pia.have_login(vpn_dir):  # maybe the cached PIA list is old or missing
+        for choice in list_choices(vpn_dir, pia_regions=pia.regions(refresh=True)):
+            if choice["name"] == name:
+                return choice
     names = ", ".join(c["name"] for c in list_choices(vpn_dir)) or "none yet"
-    raise VpnError(f"no VPN config called {name!r} in {vpn_dir} (have: {names})")
+    raise VpnError(f"no VPN location called {name!r} (have: {names})")
 
 
 def wireguard_endpoints(text):
@@ -131,8 +145,11 @@ def openvpn_endpoints(text):
 
 
 def endpoints_for(choice):
-    with open(choice["path"], encoding="utf-8", errors="replace") as f:
-        text = f.read()
+    if "text" in choice:
+        text = choice["text"]
+    else:
+        with open(choice["path"], encoding="utf-8", errors="replace") as f:
+            text = f.read()
     if choice["kind"] == "wireguard":
         return wireguard_endpoints(text)
     return openvpn_endpoints(text)
@@ -289,8 +306,11 @@ def import_connection(choice, run=subprocess.run, tmp_dir="/run/pi-streamer"):
     os.makedirs(tmp_dir, mode=0o700, exist_ok=True)
     ext = ".conf" if choice["kind"] == "wireguard" else ".ovpn"
     tmp = os.path.join(tmp_dir, WG_IFACE + ext)
-    with open(choice["path"], "rb") as src:
-        data = src.read()
+    if "text" in choice:
+        data = choice["text"].encode()
+    else:
+        with open(choice["path"], "rb") as src:
+            data = src.read()
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as dst:
         dst.write(data)
@@ -312,9 +332,18 @@ def import_connection(choice, run=subprocess.run, tmp_dir="/run/pi-streamer"):
 def use(name, run=subprocess.run, forget_on_fail=True):
     """Connect through the named config. On failure, goes back to the home connection
     (and, unless forget_on_fail is False, forgets the choice)."""
-    choice = find_choice(name)
-    endpoints = resolve(endpoints_for(choice))   # look up the server while DNS still works
-    nmcli("connection", "down", CONNECTION, run=run, check=False)
+    choice = picked = find_choice(name)
+    # Drop any current VPN and kill switch first, so the lookups below can reach the internet.
+    off(run=run, forget=False)
+    try:
+        if choice["kind"] == "pia":
+            text = pia.build_config(choice["region"], VPN_DIR, run=run)
+            choice = {**choice, "kind": "wireguard", "text": text}
+        endpoints = resolve(endpoints_for(choice))
+    except VpnError:
+        if forget_on_fail:
+            save_choice(None)
+        raise
     try:
         if kill_switch_wanted():
             killswitch_on(endpoints, choice["kind"], run=run)
@@ -325,8 +354,8 @@ def use(name, run=subprocess.run, forget_on_fail=True):
     except VpnError:
         off(run=run, forget=forget_on_fail)
         raise
-    save_choice(choice["name"])
-    return choice
+    save_choice(picked["name"])
+    return picked
 
 
 def off(run=subprocess.run, forget=True):
@@ -357,12 +386,18 @@ def lookup_location(timeout=6, opener=urllib.request.urlopen):
 
 def status(with_location=True, run=subprocess.run):
     current = saved_choice()
+    if with_location and pia.have_login(VPN_DIR):
+        try:
+            pia.regions()  # refresh PIA's list once a day
+        except VpnError:
+            pass
     info = {
         "current": current,
         "label": label(current) if current else None,
         "connected": bool(current) and connection_active(run),
         "kill_switch": killswitch_active(run),
         "choices": [{"name": c["name"], "label": c["label"], "kind": c["kind"]} for c in list_choices()],
+        "pia_login": pia.have_login(VPN_DIR),
         "location": None,
     }
     if with_location:
@@ -380,6 +415,21 @@ def describe_location(loc):
     return f"{place} (IP {loc.get('ip')}, {loc.get('org') or 'unknown network'})"
 
 
+def pia_login():
+    import getpass
+    print("Your Private Internet Access login (the p1234567 username from PIA's welcome email).")
+    user = input("PIA username: ").strip()
+    password = getpass.getpass("PIA password: ")
+    if not user or not password:
+        print("Nothing saved.")
+        return 1
+    pia.get_token(user, password)        # checks the login before saving it
+    pia.save_login(VPN_DIR, user, password)
+    count = len(pia.regions(refresh=True))
+    print(f"Saved. {count} US locations are ready: sudo pi-streamer-vpn list, or the phone remote.")
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="pi-streamer-vpn", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd")
@@ -390,18 +440,35 @@ def main(argv=None):
     s = sub.add_parser("status", help="show which VPN is on and where the Pi appears to be")
     s.add_argument("--json", action="store_true")
     sub.add_parser("restore", help="(used at boot) reconnect to the remembered choice")
+    sub.add_parser("pia-login", help="save your Private Internet Access login: every US state becomes a choice")
+    sub.add_parser("pia-logout", help="forget the saved PIA login")
+    sub.add_parser("pia-refresh", help="download PIA's latest server list now")
     args = p.parse_args(argv)
     cmd = args.cmd or "status"
 
-    if cmd in ("use", "off", "restore") and os.geteuid() != 0:
+    if cmd in ("use", "off", "restore", "pia-login", "pia-logout", "pia-refresh") and os.geteuid() != 0:
         print("Please run with sudo: sudo pi-streamer-vpn " + " ".join(argv or sys.argv[1:]), file=sys.stderr)
         return 1
     try:
+        if cmd == "pia-login":
+            return pia_login()
+        if cmd == "pia-logout":
+            try:
+                os.remove(pia.login_path(VPN_DIR))
+            except FileNotFoundError:
+                pass
+            print("Forgot the PIA login.")
+            return 0
+        if cmd == "pia-refresh":
+            print(f"PIA has {len(pia.regions(refresh=True))} US locations.")
+            return 0
         if cmd == "list":
+            if pia.have_login(VPN_DIR):
+                pia.regions()  # refresh the list if it's a day old
             choices = list_choices()
             if not choices:
-                print(f"No VPN configs yet. Put .conf (WireGuard) or .ovpn (OpenVPN) files in {VPN_DIR},")
-                print("named after the place, e.g. texas.conf. See the README.")
+                print("No VPN locations yet. Run sudo pi-streamer-vpn pia-login (Private Internet Access),")
+                print(f"or put .conf / .ovpn files from another provider in {VPN_DIR}. See the README.")
                 return 1
             current = saved_choice()
             for c in choices:

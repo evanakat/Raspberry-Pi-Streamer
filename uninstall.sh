@@ -18,7 +18,7 @@ if [ -x /opt/pi-streamer/system/vpn.py ]; then
   /opt/pi-streamer/system/vpn.py off || true
 fi
 nft delete table inet pi_streamer_vpn 2>/dev/null || true
-rm -f /var/lib/pi-streamer/vpn-current
+rm -f /var/lib/pi-streamer/vpn-current /var/lib/pi-streamer/pia-regions.json
 
 echo "==> Stopping services"
 systemctl disable --now pi-streamer-remote.service pi-streamer-cec.service pi-streamer-vpn.service 2>/dev/null || true
@@ -42,7 +42,7 @@ rm -rf "$TARGET_HOME/.config/pi-streamer-chromium"
 if [ "${1:-}" = "--purge" ]; then
   rm -rf /etc/pi-streamer
 else
-  echo "Kept /etc/pi-streamer (sites.json, remote.env, VPN configs; use --purge to remove them)"
+  echo "Kept /etc/pi-streamer (sites.json, remote.env, VPN login and configs; use --purge to remove them)"
 fi
 
 echo "==> Restoring normal boot"

@@ -4,5 +4,6 @@ __pycache__/
 # VPN keys never belong in the repo
 *.ovpn
 openvpn-auth.txt
+pia-login.txt
 config/vpn/*
 !config/vpn/README.txt

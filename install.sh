@@ -82,7 +82,8 @@ step "Setting up the VPN folder (optional: see the README)"
 install -d -m 700 /etc/pi-streamer/vpn
 install -m 644 "$SRC_DIR/config/vpn/README.txt" /etc/pi-streamer/vpn/README.txt
 [ -f /etc/pi-streamer/vpn.env ] || install -m 644 "$SRC_DIR/config/vpn.env" /etc/pi-streamer/vpn.env
-chmod 600 /etc/pi-streamer/vpn/*.conf /etc/pi-streamer/vpn/*.ovpn /etc/pi-streamer/vpn/openvpn-auth.txt 2>/dev/null || true
+chmod 600 /etc/pi-streamer/vpn/*.conf /etc/pi-streamer/vpn/*.ovpn /etc/pi-streamer/vpn/*.txt 2>/dev/null || true
+chmod 644 /etc/pi-streamer/vpn/README.txt
 if ! systemctl is-active --quiet NetworkManager; then
   warn "NetworkManager is not running; the VPN needs it (it is the default on Pi OS Bookworm and later)"
 fi
@@ -148,6 +149,6 @@ fi
 step "Done"
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo "Phone remote: open http://${IP:-<pi-address>}:8080 on a phone on the same Wi-Fi"
-echo "VPN (optional): put configs in /etc/pi-streamer/vpn, then sudo pi-streamer-vpn use <name>"
+echo "VPN (optional): sudo pi-streamer-vpn pia-login   (Private Internet Access: every US state)"
 echo "Check everything with: pi-streamer-doctor"
 echo "Then reboot to start Pi Streamer: sudo reboot"

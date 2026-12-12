@@ -1,20 +1,15 @@
-Put your VPN provider's config files in this folder, one per location,
-named after the place (lowercase, dashes for spaces):
+Pi Streamer VPN folder.
 
-  texas.conf          WireGuard config (preferred: faster)
-  new-york.conf
-  california.ovpn     OpenVPN config
+Private Internet Access (every US state, nothing to download):
 
-For .ovpn files, also create openvpn-auth.txt here with your VPN
-"service" or "manual setup" username on line 1 and password on line 2
-(these are often different from your account login), then:
-
-  sudo chmod 600 /etc/pi-streamer/vpn/*
-
-Then pick one:
-
+  sudo pi-streamer-vpn pia-login      saves your login here as pia-login.txt
   sudo pi-streamer-vpn list
   sudo pi-streamer-vpn use texas
   sudo pi-streamer-vpn off
 
-or use the VPN section of the phone remote.
+or use the Location (VPN) section of the phone remote.
+
+Any other provider: put its WireGuard (.conf) or OpenVPN (.ovpn) files
+here, one per location, named after the place (texas.conf, new-york.ovpn).
+For .ovpn files, also create openvpn-auth.txt with your VPN username on
+line 1 and password on line 2. Then: sudo chmod 600 /etc/pi-streamer/vpn/*
