@@ -1,0 +1,13 @@
+[Unit]
+Description=Pi Streamer: reconnect the chosen VPN location at boot
+After=network-online.target NetworkManager.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /opt/pi-streamer/system/vpn.py restore
+TimeoutStartSec=8min
+
+[Install]
+WantedBy=multi-user.target

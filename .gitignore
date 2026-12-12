@@ -1,2 +1,8 @@
 __pycache__/
 *.pyc
+
+# VPN keys never belong in the repo
+*.ovpn
+openvpn-auth.txt
+config/vpn/*
+!config/vpn/README.txt
