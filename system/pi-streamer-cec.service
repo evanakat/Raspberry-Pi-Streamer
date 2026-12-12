@@ -1,9 +1,13 @@
 [Unit]
 Description=Pi Streamer: register on HDMI-CEC and turn the TV on
-After=multi-user.target
+# No After=multi-user.target here: this unit is WantedBy that target, so
+# ordering it after the target too made a cycle, and systemd could drop this
+# job at boot (the TV then never saw the Pi). cec-setup.sh waits for
+# /dev/cec0 itself.
 
 [Service]
 Type=oneshot
+EnvironmentFile=-/etc/pi-streamer/remote.env
 ExecStart=/opt/pi-streamer/system/cec-setup.sh
 RemainAfterExit=yes
 

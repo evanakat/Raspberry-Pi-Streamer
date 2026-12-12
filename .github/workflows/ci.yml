@@ -21,6 +21,6 @@ jobs:
       - name: Shell script lint
         run: |
           shellcheck --severity=warning install.sh uninstall.sh \
-            system/*.sh system/pi-streamer-reload system/pi-streamer-doctor
+            system/*.sh system/pi-streamer-reload system/pi-streamer-doctor system/pi-streamer-remote-debug
       - name: Shipped site list is valid
         run: python system/build_sites.py config/sites.json /tmp/sites.js

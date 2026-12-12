@@ -53,12 +53,14 @@ mkdir -p "$APP_DIR"
 rm -rf "$APP_DIR/system" "$APP_DIR/menu"   # drop files from older versions
 cp -r "$SRC_DIR/system" "$SRC_DIR/menu" "$APP_DIR/"
 rm -rf "$APP_DIR/system/__pycache__"
-chmod +x "$APP_DIR"/system/*.sh "$APP_DIR"/system/*.py "$APP_DIR"/system/pi-streamer-reload "$APP_DIR"/system/pi-streamer-doctor
+chmod +x "$APP_DIR"/system/*.sh "$APP_DIR"/system/*.py "$APP_DIR"/system/pi-streamer-reload \
+  "$APP_DIR"/system/pi-streamer-doctor "$APP_DIR"/system/pi-streamer-remote-debug
 mkdir -p "$APP_DIR/menu/generated"
 chown "$TARGET_USER:$TARGET_USER" "$APP_DIR/menu/generated"
 ln -sf "$APP_DIR/system/pi-streamer-reload" /usr/local/bin/pi-streamer-reload
 ln -sf "$APP_DIR/system/pi-streamer-doctor" /usr/local/bin/pi-streamer-doctor
 ln -sf "$APP_DIR/system/audio.py" /usr/local/bin/pi-streamer-audio
+ln -sf "$APP_DIR/system/pi-streamer-remote-debug" /usr/local/bin/pi-streamer-remote-debug
 
 step "Installing the editable site list"
 mkdir -p /etc/pi-streamer
@@ -67,6 +69,15 @@ if [ -f /etc/pi-streamer/sites.json ]; then
 else
   install -m 644 "$SRC_DIR/config/sites.json" /etc/pi-streamer/sites.json
 fi
+if [ ! -f /etc/pi-streamer/remote.env ]; then
+  install -m 644 "$SRC_DIR/config/remote.env" /etc/pi-streamer/remote.env
+fi
+
+step "Making Home buttons on USB and air-mouse remotes open the Pi Streamer menu"
+# Chromium reads policies from one of these, depending on the package name.
+for dir in /etc/chromium/policies/managed /etc/chromium-browser/policies/managed; do
+  install -D -m 644 "$SRC_DIR/config/chromium-policy.json" "$dir/pi-streamer.json"
+done
 
 step "Giving $TARGET_USER access to the display, sound and input devices"
 usermod -aG video,render,input,audio "$TARGET_USER"
@@ -119,5 +130,7 @@ EOF
 fi
 
 step "Done"
+IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+echo "Phone remote: open http://${IP:-<pi-address>}:8080 on a phone on the same Wi-Fi"
 echo "Check everything with: pi-streamer-doctor"
 echo "Then reboot to start Pi Streamer: sudo reboot"
