@@ -110,5 +110,49 @@ class ServerTest(unittest.TestCase):
         self.assertIn("unknown button", body["error"])
 
 
+class FakeVpn:
+    VpnError = webremote.vpn.VpnError
+
+    def __init__(self, fail=False):
+        self.calls = []
+        self.fail = fail
+
+    def use(self, name):
+        self.calls.append(("use", name))
+        if self.fail:
+            raise self.VpnError("could not connect")
+
+    def off(self):
+        self.calls.append(("off",))
+
+    def status(self, with_location=True):
+        return {"current": None, "choices": []}
+
+
+class VpnCommandTest(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(webremote.parse_command({"vpn": "texas"}), ("vpn", "texas"))
+        self.assertEqual(webremote.parse_command({"vpn": "off"}), ("vpn", "off"))
+        for bad in ["../etc/passwd", "Texas Two", "", 5, "-rf"]:
+            with self.assertRaises(ValueError):
+                webremote.parse_command({"vpn": bad})
+
+    def test_switch_reloads_page(self):
+        out, fake = FakeOut(), FakeVpn()
+        result = webremote.switch_vpn(out, "new-york", vpn_mod=fake)
+        self.assertEqual(fake.calls, [("use", "new-york")])
+        self.assertEqual(out.calls, [("do", webremote.BUTTONS["reload"])])
+        self.assertIn("vpn", result)
+        webremote.switch_vpn(out, "off", vpn_mod=fake)
+        self.assertEqual(fake.calls[-1], ("off",))
+
+    def test_failure_does_not_reload(self):
+        out, fake = FakeOut(), FakeVpn(fail=True)
+        with self.assertRaises(webremote.vpn.VpnError):
+            webremote.switch_vpn(out, "texas", vpn_mod=fake)
+        self.assertEqual(out.calls, [])
+        self.assertFalse(webremote.VPN_LOCK.locked())
+
+
 if __name__ == "__main__":
     unittest.main()

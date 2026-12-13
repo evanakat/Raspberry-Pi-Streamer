@@ -131,6 +131,23 @@ elif [ -f "$APP_DIR/system/audio.py" ]; then
   esac
 fi
 
+# VPN (optional)
+VPN_CURRENT="$(cat /var/lib/pi-streamer/vpn-current 2>/dev/null)"
+VPN_COUNT="$(find /etc/pi-streamer/vpn -maxdepth 1 \( -name '*.conf' -o -name '*.ovpn' \) 2>/dev/null | wc -l)"
+if [ -z "$VPN_CURRENT" ]; then
+  if [ -e /etc/pi-streamer/vpn/pia-login.txt ]; then note "VPN off (PIA login saved; pick a state with sudo pi-streamer-vpn use <state>)"
+  else note "VPN off ($VPN_COUNT location config(s); for every US state: sudo pi-streamer-vpn pia-login)"; fi
+else
+  if ! systemctl is-active --quiet NetworkManager; then bad "VPN needs NetworkManager, which is not running"; fi
+  if nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx pi-streamer-vpn; then
+    ok "VPN on: $VPN_CURRENT"
+  else
+    bad "VPN '$VPN_CURRENT' is chosen but not connected (the kill switch may be blocking the internet): sudo pi-streamer-vpn use $VPN_CURRENT, or sudo pi-streamer-vpn off"
+  fi
+  WHERE="$(python3 "$APP_DIR/system/vpn.py" status 2>/dev/null | grep '^Websites see')"
+  [ -n "$WHERE" ] && note "$WHERE"
+fi
+
 # Auto-login and kiosk
 if grep -q '# pi-streamer kiosk' /home/*/.bash_profile 2>/dev/null; then ok "Kiosk starts on login"; else bad "Kiosk not set to start: re-run sudo ./install.sh"; fi
 
