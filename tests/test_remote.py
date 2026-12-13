@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "system"))
 import remote  # noqa: E402
@@ -32,6 +33,71 @@ class ActionForTest(unittest.TestCase):
 
     def test_numbers_pass_through(self):
         self.assertEqual(remote.action_for("KEY_NUMERIC_7", 1), ["KEY_7"])
+
+
+class FakeOut:
+    def __init__(self):
+        self.actions = []
+
+    def do(self, action):
+        if action:
+            self.actions.append(action)
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+class CecKeysTest(unittest.TestCase):
+    """A TV press can arrive from the kernel device and the direct listener."""
+
+    def setUp(self):
+        self.out = FakeOut()
+        self.clock = FakeClock()
+        # Run the fallback timer straight away instead of after a delay.
+        patcher = mock.patch.object(remote.threading, "Timer",
+                                    lambda _delay, fn, args: mock.Mock(start=lambda: fn(*args)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def keys(self, mode="auto"):
+        return remote.CecKeys(self.out, mode, clock=self.clock)
+
+    def test_kernel_press_is_used(self):
+        k = self.keys()
+        k.press("KEY_OK", 1, "kernel")
+        self.assertEqual(self.out.actions, [["KEY_ENTER"]])
+
+    def test_direct_press_used_when_kernel_silent(self):
+        k = self.keys()
+        k.press("KEY_OK", 1, "direct")
+        self.assertEqual(self.out.actions, [["KEY_ENTER"]])
+
+    def test_no_double_press_when_both_deliver(self):
+        k = self.keys()
+        k.press("KEY_DOWN", 1, "kernel")
+        k.press("KEY_DOWN", 1, "direct")
+        self.assertEqual(self.out.actions, [["KEY_DOWN"]])
+
+    def test_direct_used_again_once_kernel_goes_quiet(self):
+        k = self.keys()
+        k.press("KEY_DOWN", 1, "kernel")
+        self.clock.now += 10
+        k.press("KEY_UP", 1, "direct")
+        self.assertEqual(self.out.actions, [["KEY_DOWN"], ["KEY_UP"]])
+
+    def test_forced_modes(self):
+        k = self.keys("kernel")
+        k.press("KEY_OK", 1, "direct")
+        self.assertEqual(self.out.actions, [])
+        k = self.keys("direct")
+        k.press("KEY_OK", 1, "kernel")
+        k.press("KEY_UP", 1, "direct")
+        self.assertEqual(self.out.actions, [["KEY_UP"]])
 
 
 if __name__ == "__main__":

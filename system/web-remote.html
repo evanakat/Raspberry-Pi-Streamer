@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#0b0f14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Pi Streamer remote</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; background: #0b0f14; color: #e8eef5;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    body { padding: 14px 14px 28px; max-width: 480px; margin: 0 auto;
+      user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+    header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+    h1 { font-size: 20px; margin: 0; }
+    #status { font-size: 13px; color: #6fcf97; }
+    #status.err { color: #ff7a7a; }
+    button { font: inherit; color: inherit; background: #1b2633; border: 0; border-radius: 14px;
+      padding: 0; min-height: 56px; font-size: 17px; cursor: pointer; }
+    button:active, button.down { background: #2d4560; }
+    .row { display: grid; gap: 10px; margin-bottom: 10px; }
+    .r3 { grid-template-columns: repeat(3, 1fr); }
+    .r2 { grid-template-columns: repeat(2, 1fr); }
+    .pad { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 76px);
+      gap: 8px; margin: 6px 0 12px; }
+    .pad button { font-size: 26px; }
+    .pad .ok { background: #2a5d9f; font-size: 20px; font-weight: 600; border-radius: 50%; }
+    .pad .ok:active { background: #3b78c4; }
+    .home { background: #3a2a52; }
+    .touch { display: grid; grid-template-columns: 1fr 52px; gap: 8px; margin-bottom: 10px; }
+    #touchpad, #scrollstrip { background: #131c26; border: 1px solid #263545; border-radius: 14px;
+      height: 200px; touch-action: none; display: flex; align-items: center; justify-content: center;
+      color: #50657a; font-size: 14px; text-align: center; }
+    #scrollstrip { writing-mode: vertical-rl; }
+    h2 { font-size: 14px; color: #9fb0c2; font-weight: 500; margin: 18px 0 8px;
+      text-transform: uppercase; letter-spacing: .5px; }
+    .type { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; }
+    input { font: inherit; font-size: 17px; color: inherit; background: #131c26; border: 1px solid #263545;
+      border-radius: 12px; padding: 12px; min-width: 0; user-select: text; -webkit-user-select: text; }
+    .type button { padding: 0 18px; }
+    small { color: #6f8297; font-size: 13px; display: block; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <header><h1>Pi Streamer</h1><span id="status">Ready</span></header>
+
+  <div class="row r3">
+    <button data-b="back">&#8617; Back</button>
+    <button data-b="home" class="home">&#8962; Home</button>
+    <button data-b="playpause">&#9199; Play</button>
+  </div>
+
+  <div class="pad">
+    <span></span><button data-b="up" data-repeat aria-label="Up">&#9650;</button><span></span>
+    <button data-b="left" data-repeat aria-label="Left">&#9664;</button>
+    <button data-b="ok" class="ok">OK</button>
+    <button data-b="right" data-repeat aria-label="Right">&#9654;</button>
+    <span></span><button data-b="down" data-repeat aria-label="Down">&#9660;</button><span></span>
+  </div>
+
+  <div class="row r2">
+    <button data-scroll="-3" data-repeat>&#8679; Scroll up</button>
+    <button data-scroll="3" data-repeat>&#8681; Scroll down</button>
+  </div>
+
+  <h2>Touchpad</h2>
+  <div class="touch">
+    <div id="touchpad">Drag to move the pointer<br>Tap to click</div>
+    <div id="scrollstrip">Drag to scroll</div>
+  </div>
+  <div class="row r3">
+    <button data-click="left">Click</button>
+    <button data-click="right">Right click</button>
+    <button data-b="fullscreen">Full screen</button>
+  </div>
+
+  <h2>Type</h2>
+  <form class="type" id="typeform" autocomplete="off">
+    <input id="text" type="text" placeholder="Text to type on the TV" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button type="submit">Send</button>
+  </form>
+  <div class="row r3">
+    <button data-b="backspace">&#9003; Delete</button>
+    <button data-b="tab">Next field</button>
+    <button data-b="enter">Enter</button>
+  </div>
+  <div class="row r3">
+    <button data-b="esc">Esc</button>
+    <button data-b="space">Space</button>
+    <button data-b="reload">Reload</button>
+  </div>
+  <small>Passwords you type here go straight to the TV and are not saved.</small>
+
+  <script>
+    const statusEl = document.getElementById("status");
+    function setStatus(text, bad) {
+      statusEl.textContent = text;
+      statusEl.className = bad ? "err" : "";
+    }
+
+    function send(cmd) {
+      return fetch("/api", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Pi-Remote": "1" },
+        body: JSON.stringify(cmd),
+      }).then(r => r.json().then(j => {
+        if (!r.ok) throw new Error(j.error || r.status);
+        setStatus("Ready");
+        return j;
+      })).catch(err => {
+        setStatus("Can't reach the Pi: " + err.message, true);
+        throw err;
+      });
+    }
+
+    function buzz() { if (navigator.vibrate) navigator.vibrate(15); }
+
+    // Buttons: tap sends once; arrows and scroll keep sending while held.
+    document.querySelectorAll("button[data-b], button[data-scroll], button[data-click]").forEach(btn => {
+      const cmd = btn.dataset.b ? { button: btn.dataset.b }
+        : btn.dataset.scroll ? { scroll: Number(btn.dataset.scroll) }
+        : { click: btn.dataset.click };
+      let timer = null;
+      const stop = () => { clearTimeout(timer); clearInterval(timer); timer = null; btn.classList.remove("down"); };
+      btn.addEventListener("pointerdown", ev => {
+        ev.preventDefault();
+        buzz();
+        btn.classList.add("down");
+        send(cmd).catch(() => {});
+        if (btn.hasAttribute("data-repeat")) {
+          timer = setTimeout(() => { timer = setInterval(() => send(cmd).catch(() => {}), 120); }, 400);
+        }
+      });
+      ["pointerup", "pointerleave", "pointercancel"].forEach(t => btn.addEventListener(t, stop));
+      btn.addEventListener("contextmenu", ev => ev.preventDefault());
+    });
+
+    // Touchpad: moves are batched and sent about 30 times a second.
+    const pad = document.getElementById("touchpad");
+    let pending = [0, 0], last = null, start = null, moved = 0, inflight = false;
+    const SPEED = 2.2;
+    function flushMove() {
+      if (inflight || (Math.abs(pending[0]) < 1 && Math.abs(pending[1]) < 1)) return;
+      const dx = Math.round(pending[0]), dy = Math.round(pending[1]);
+      pending = [pending[0] - dx, pending[1] - dy];
+      inflight = true;
+      send({ move: [dx, dy] }).catch(() => {}).finally(() => { inflight = false; });
+    }
+    setInterval(flushMove, 33);
+    pad.addEventListener("pointerdown", ev => {
+      pad.setPointerCapture(ev.pointerId);
+      last = [ev.clientX, ev.clientY]; start = Date.now(); moved = 0;
+    });
+    pad.addEventListener("pointermove", ev => {
+      if (!last) return;
+      const dx = ev.clientX - last[0], dy = ev.clientY - last[1];
+      last = [ev.clientX, ev.clientY];
+      moved += Math.abs(dx) + Math.abs(dy);
+      const accel = 1 + Math.min(Math.hypot(dx, dy) / 12, 2);  // faster swipes go further
+      pending[0] += dx * SPEED * accel; pending[1] += dy * SPEED * accel;
+    });
+    pad.addEventListener("pointerup", () => {
+      if (last && moved < 8 && Date.now() - start < 300) { buzz(); send({ click: "left" }).catch(() => {}); }
+      last = null;
+    });
+    pad.addEventListener("pointercancel", () => { last = null; });
+
+    // Scroll strip: every 24 px of drag is one wheel click.
+    const strip = document.getElementById("scrollstrip");
+    let sy = null, acc = 0;
+    strip.addEventListener("pointerdown", ev => { strip.setPointerCapture(ev.pointerId); sy = ev.clientY; acc = 0; });
+    strip.addEventListener("pointermove", ev => {
+      if (sy === null) return;
+      acc += ev.clientY - sy; sy = ev.clientY;
+      const clicks = Math.trunc(acc / 24);
+      if (clicks) { acc -= clicks * 24; send({ scroll: -clicks }).catch(() => {}); }
+    });
+    ["pointerup", "pointercancel"].forEach(t => strip.addEventListener(t, () => { sy = null; }));
+
+    // Typing
+    document.getElementById("typeform").addEventListener("submit", ev => {
+      ev.preventDefault();
+      const box = document.getElementById("text");
+      if (!box.value) return;
+      send({ text: box.value }).then(j => {
+        box.value = "";
+        setStatus(j.skipped ? `Typed (skipped ${j.skipped} character(s) it can't type)` : "Typed");
+      }).catch(() => {});
+    });
+  </script>
+</body>
+</html>

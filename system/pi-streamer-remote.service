@@ -1,10 +1,13 @@
 [Unit]
-Description=Pi Streamer: TV remote (HDMI-CEC) to keyboard keys
+Description=Pi Streamer: TV remote (HDMI-CEC) and phone remote to keyboard keys
 After=pi-streamer-cec.service
 Wants=pi-streamer-cec.service
 
 [Service]
+EnvironmentFile=-/etc/pi-streamer/remote.env
 ExecStartPre=-/sbin/modprobe uinput
+# The keymap that turns CEC buttons into key codes; some kernels don't load it on their own.
+ExecStartPre=-/sbin/modprobe rc-cec
 ExecStart=/usr/bin/python3 /opt/pi-streamer/system/remote.py
 Restart=always
 RestartSec=3

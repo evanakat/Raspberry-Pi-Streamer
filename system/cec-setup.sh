@@ -16,7 +16,17 @@ if [ ! -e "$DEV" ]; then
   exit 0
 fi
 
-cec-ctl -d "$DEV" --playback --osd-name "$OSD_NAME" >/dev/null
+# Settings from /etc/pi-streamer/remote.env (see config/remote.env).
+EXTRA=()
+[ "${CEC_VERSION:-}" = "1.4" ] && EXTRA+=(--cec-version-1.4)
+[ -n "${CEC_VENDOR_ID:-}" ] && EXTRA+=(--vendor-id "$CEC_VENDOR_ID")
+
+# Register as a playback device. cec-ctl leaves remote-button passthrough on,
+# so the kernel turns TV remote presses into key events.
+if ! OUT="$(cec-ctl -d "$DEV" --playback --osd-name "$OSD_NAME" "${EXTRA[@]}" 2>&1)"; then
+  echo "pi-streamer-cec: could not register on CEC:" >&2
+  printf '%s\n' "$OUT" >&2
+fi
 
 # The TV may need a moment to report our physical address after hotplug.
 PHYS=""
@@ -32,4 +42,7 @@ if [ -n "$PHYS" ] && [ "$PHYS" != "f.f.f.f" ]; then
   cec-ctl -d "$DEV" --to 15 --active-source "phys-addr=$PHYS" >/dev/null || true
 fi
 
-echo "pi-streamer-cec: registered as '$OSD_NAME' at ${PHYS:-unknown address}"
+echo "pi-streamer-cec: registered as '$OSD_NAME' at ${PHYS:-unknown address}${EXTRA[*]:+ (${EXTRA[*]})}"
+if [ -z "$PHYS" ] || [ "$PHYS" = "f.f.f.f" ]; then
+  echo "pi-streamer-cec: no CEC address from the TV yet; it is set automatically once the TV is on" >&2
+fi
