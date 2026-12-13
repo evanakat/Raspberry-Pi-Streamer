@@ -3,8 +3,8 @@
 
 The kernel already turns CEC remote presses into key events, but with TV-style
 names: "OK" arrives as KEY_OK and "Back" as KEY_EXIT, which a browser ignores.
-This service grabs the CEC input device and re-sends each press as the
-keyboard key (or shortcut) a browser expects.
+This service re-sends each press as the keyboard key (or shortcut) a browser
+expects, through a virtual keyboard (vinput.py).
 
   OK / Select          -> Enter
   Arrows               -> Arrows (moves between tiles, and links on websites)
@@ -13,14 +13,27 @@ keyboard key (or shortcut) a browser expects.
   Play / Pause         -> media Play/Pause
   0-9                  -> 0-9
 
-Runs as root from pi-streamer-remote.service.
+Buttons reach this service two ways, and it uses whichever works:
+  1. the kernel's CEC remote input device (needs the rc-cec keymap), or
+  2. reading CEC messages directly (cecfollower.py), which also answers the
+     TV's questions so TVs that are picky (Hisense, LG, ...) list the Pi.
+
+The same service also runs the phone remote (webremote.py): a web page on
+port 8080 that any phone on the home Wi-Fi can open.
+
+Runs as root from pi-streamer-remote.service. Settings, all optional, in
+/etc/pi-streamer/remote.env:
+  WEB_REMOTE=off        turn the phone remote off
+  WEB_REMOTE_PORT=8080  port for the phone remote
+  CEC_KEYS=auto|kernel|direct   which way to read TV remote buttons
 """
+import os
 import re
-import subprocess
 import sys
+import threading
 import time
 
-GO_HOME = "GO_HOME"  # special action: restart the kiosk, which reopens the menu
+from vinput import GO_HOME, VirtualInput
 
 KEYMAP = {
     "KEY_OK": ["KEY_ENTER"],
@@ -43,12 +56,17 @@ KEYMAP = {
     "KEY_STOP": ["KEY_STOPCD"],
     "KEY_CHANNELUP": ["KEY_PAGEUP"],
     "KEY_CHANNELDOWN": ["KEY_PAGEDOWN"],
+    "KEY_PAGEUP": ["KEY_PAGEUP"],
+    "KEY_PAGEDOWN": ["KEY_PAGEDOWN"],
+    "KEY_CONTEXT_MENU": GO_HOME,
+    "KEY_MEDIA_TOP_MENU": GO_HOME,
     **{f"KEY_{n}": [f"KEY_{n}"] for n in range(10)},
     **{f"KEY_NUMERIC_{n}": [f"KEY_{n}"] for n in range(10)},
 }
 
 # Keys that should keep repeating while the button is held.
-REPEATABLE = {"KEY_UP", "KEY_DOWN", "KEY_LEFT", "KEY_RIGHT", "KEY_CHANNELUP", "KEY_CHANNELDOWN"}
+REPEATABLE = {"KEY_UP", "KEY_DOWN", "KEY_LEFT", "KEY_RIGHT", "KEY_CHANNELUP", "KEY_CHANNELDOWN",
+              "KEY_PAGEUP", "KEY_PAGEDOWN"}
 
 DEVICE_NAME = re.compile(r"cec|hdmi", re.IGNORECASE)
 
@@ -66,15 +84,12 @@ def action_for(key_name, value):
     return KEYMAP.get(key_name)
 
 
-def go_home():
-    # The kiosk loop in ~/.bash_profile restarts Chromium on the menu page.
-    subprocess.run(["pkill", "-f", "pi-streamer-chromium"], check=False)
-
-
 def find_device(evdev):
+    """The kernel's CEC remote input device, if it exists and has a keymap."""
     for path in evdev.list_devices():
         dev = evdev.InputDevice(path)
-        # Require a remote-style key too, so HDMI audio "jack" devices don't match.
+        # Require a remote-style key too, so HDMI audio "jack" devices (and a
+        # CEC device whose rc-cec keymap failed to load) don't match.
         keys = dev.capabilities().get(evdev.ecodes.EV_KEY, [])
         if DEVICE_NAME.search(dev.name or "") and evdev.ecodes.KEY_OK in keys:
             return dev
@@ -82,38 +97,74 @@ def find_device(evdev):
     return None
 
 
-def run(evdev):
-    e = evdev.ecodes
-    out_keys = {e.ecodes[k] for chord in KEYMAP.values() if chord != GO_HOME for k in chord}
-    ui = evdev.UInput({e.EV_KEY: sorted(out_keys)}, name="pi-streamer-remote")
+class CecKeys:
+    """Turns TV remote presses into keys, from whichever source is live.
 
-    while True:
-        dev = find_device(evdev)
-        if dev is None:
-            time.sleep(5)
-            continue
-        print(f"pi-streamer-remote: listening on {dev.path} ({dev.name})", flush=True)
-        try:
-            dev.grab()  # stop the raw TV keys from also reaching Chromium
-            for event in dev.read_loop():
-                if event.type != e.EV_KEY:
-                    continue
-                name = e.KEY.get(event.code)
-                if isinstance(name, list):  # some codes have several names
-                    name = next((n for n in name if n in KEYMAP), name[0])
-                act = action_for(name, event.value)
-                if act == GO_HOME:
-                    go_home()
-                elif act:
-                    codes = [e.ecodes[k] for k in act]
-                    for c in codes:
-                        ui.write(e.EV_KEY, c, 1)
-                    for c in reversed(codes):
-                        ui.write(e.EV_KEY, c, 0)
-                    ui.syn()
-        except OSError as err:  # device went away (TV unplugged, HDMI hotplug)
-            print(f"pi-streamer-remote: lost device: {err}", flush=True)
+    A press can arrive twice: once from the kernel's remote device and once
+    from the direct CEC listener. In "auto" mode the kernel device wins; a
+    direct press is only used when the kernel device has delivered nothing
+    for a couple of seconds (missing keymap, device absent, and so on).
+    """
+
+    WAIT = 0.25  # seconds to give the kernel device to deliver the same press
+
+    def __init__(self, out, mode="auto", clock=time.monotonic):
+        self.out = out
+        self.mode = mode
+        self.clock = clock
+        self.last_kernel_press = -1e9
+
+    def kernel_recently_active(self):
+        return self.clock() - self.last_kernel_press < 2.0
+
+    def press(self, name, value, source):
+        if source == "kernel":
+            if self.mode == "direct":
+                return
+            if value:
+                self.last_kernel_press = self.clock()
+        elif self.mode == "kernel":
+            return
+        elif self.mode == "auto":
+            threading.Timer(self.WAIT, self._direct_fallback, (name, value)).start()
+            return
+        self._act(name, value, source)
+
+    def _direct_fallback(self, name, value):
+        if not self.kernel_recently_active():
+            self._act(name, value, "direct")
+
+    def _act(self, name, value, source):
+        if value == 1:
+            print(f"pi-streamer-remote: TV remote {name} (via {source})", flush=True)
+        self.out.do(action_for(name, value))
+
+    def run_kernel_device(self, evdev):
+        e = evdev.ecodes
+        while True:
+            dev = find_device(evdev)
+            if dev is None:
+                time.sleep(5)
+                continue
+            print(f"pi-streamer-remote: TV remote keys from {dev.path} ({dev.name})", flush=True)
+            try:
+                dev.grab()  # stop the raw TV keys from also reaching Chromium
+                for event in dev.read_loop():
+                    if event.type != e.EV_KEY:
+                        continue
+                    name = e.KEY.get(event.code)
+                    if isinstance(name, list):  # some codes have several names
+                        name = next((n for n in name if n in KEYMAP), name[0])
+                    self.press(name, event.value, "kernel")
+            except OSError as err:  # device went away (TV unplugged, HDMI hotplug)
+                print(f"pi-streamer-remote: lost device: {err}", flush=True)
             time.sleep(2)
+
+
+def start(target, name):
+    t = threading.Thread(target=target, name=name, daemon=True)
+    t.start()
+    return t
 
 
 def main():
@@ -122,8 +173,42 @@ def main():
     except ImportError:
         print("pi-streamer-remote: python3-evdev is not installed", file=sys.stderr)
         return 1
-    run(evdev)
-    return 0
+    try:
+        out = VirtualInput(evdev)
+    except OSError as err:
+        print(f"pi-streamer-remote: can't create the virtual keyboard (is the uinput module loaded?): {err}",
+              file=sys.stderr)
+        return 1
+
+    threads = []
+    mode = os.environ.get("CEC_KEYS", "auto").strip().lower() or "auto"
+    cec = CecKeys(out, mode)
+    threads.append(start(lambda: cec.run_kernel_device(evdev), "cec-kernel"))
+
+    from cecfollower import Follower
+    follower = Follower(os.environ.get("CEC_DEVICE", "/dev/cec0"),
+                        lambda name, value: cec.press(name, value, "direct"),
+                        log=lambda m: print(m, flush=True))
+    threads.append(start(follower.run_forever, "cec-direct"))
+
+    if os.environ.get("WEB_REMOTE", "on").strip().lower() not in ("off", "0", "no", "false"):
+        import webremote
+        port = int(os.environ.get("WEB_REMOTE_PORT", "8080"))
+
+        def web():
+            while True:  # a failed phone remote must not take the TV remote down with it
+                try:
+                    webremote.serve(out, port)
+                except OSError as err:
+                    print(f"pi-streamer-remote: phone remote can't use port {port}: {err}", flush=True)
+                time.sleep(30)
+
+        start(web, "web-remote")
+
+    while all(t.is_alive() for t in threads):
+        time.sleep(5)
+    print("pi-streamer-remote: a part stopped; restarting", file=sys.stderr, flush=True)
+    return 1
 
 
 if __name__ == "__main__":
