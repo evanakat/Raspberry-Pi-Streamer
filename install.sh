@@ -79,7 +79,8 @@ rm -rf "$APP_DIR/system" "$APP_DIR/menu"   # drop files from older versions
 cp -r "$SRC_DIR/system" "$SRC_DIR/menu" "$APP_DIR/"
 rm -rf "$APP_DIR/system/__pycache__"
 chmod +x "$APP_DIR"/system/*.sh "$APP_DIR"/system/*.py "$APP_DIR"/system/pi-streamer-reload \
-  "$APP_DIR"/system/pi-streamer-doctor "$APP_DIR"/system/pi-streamer-remote-debug "$APP_DIR"/system/links.py
+  "$APP_DIR"/system/pi-streamer-doctor "$APP_DIR"/system/pi-streamer-remote-debug "$APP_DIR"/system/links.py \
+  "$APP_DIR"/system/adblock.py
 mkdir -p "$APP_DIR/menu/generated"
 chown "$TARGET_USER:$TARGET_USER" "$APP_DIR/menu/generated"
 ln -sf "$APP_DIR/system/pi-streamer-reload" /usr/local/bin/pi-streamer-reload
@@ -87,6 +88,7 @@ ln -sf "$APP_DIR/system/pi-streamer-doctor" /usr/local/bin/pi-streamer-doctor
 ln -sf "$APP_DIR/system/audio.py" /usr/local/bin/pi-streamer-audio
 ln -sf "$APP_DIR/system/pi-streamer-remote-debug" /usr/local/bin/pi-streamer-remote-debug
 ln -sf "$APP_DIR/system/links.py" /usr/local/bin/pi-streamer-link
+ln -sf "$APP_DIR/system/adblock.py" /usr/local/bin/pi-streamer-adblock
 # Where a link waits for the kiosk to open it (the kiosk runs as $TARGET_USER).
 install -d -m 755 /var/lib/pi-streamer
 install -d -m 755 -o "$TARGET_USER" -g "$TARGET_USER" /var/lib/pi-streamer/kiosk
@@ -107,6 +109,14 @@ step "Making Home buttons on USB and air-mouse remotes open the Pi Streamer menu
 for dir in /etc/chromium/policies/managed /etc/chromium-browser/policies/managed; do
   install -D -m 644 "$SRC_DIR/config/chromium-policy.json" "$dir/pi-streamer.json"
 done
+
+step "Blocking ads and pop-ups in the browser (uBlock Origin Lite)"
+# Chromium installs uBO Lite from the Chrome Web Store on its next start.
+# Your on/off choice and allowed sites live in /etc/pi-streamer/adblock.json.
+if [ ! -f /etc/pi-streamer/adblock.json ]; then
+  install -m 644 "$SRC_DIR/config/adblock.json" /etc/pi-streamer/adblock.json
+fi
+python3 "$APP_DIR/system/adblock.py" apply || warn "could not set up the ad blocker"
 
 step "Giving $TARGET_USER access to the display, sound and input devices"
 usermod -aG video,render,input,audio "$TARGET_USER"
@@ -162,5 +172,6 @@ step "Done"
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo "Phone remote: open http://${IP:-<pi-address>}:8080 on a phone on the same Wi-Fi"
 echo "Open or save any link: use Links on the phone remote, or sudo pi-streamer-link add \"Name\" https://..."
+echo "Ads are blocked; if a site won't play: sudo pi-streamer-adblock allow <site> (or use the phone remote)"
 echo "Check everything with: pi-streamer-doctor"
 echo "Then reboot to start Pi Streamer: sudo reboot"

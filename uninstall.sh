@@ -54,13 +54,14 @@ fi
 echo "==> Removing files"
 rm -rf /opt/pi-streamer
 rm -f /usr/local/bin/pi-streamer-reload /usr/local/bin/pi-streamer-doctor /usr/local/bin/pi-streamer-audio \
-  /usr/local/bin/pi-streamer-remote-debug /usr/local/bin/pi-streamer-link
-rm -f /etc/chromium/policies/managed/pi-streamer.json /etc/chromium-browser/policies/managed/pi-streamer.json
+  /usr/local/bin/pi-streamer-remote-debug /usr/local/bin/pi-streamer-link /usr/local/bin/pi-streamer-adblock
+rm -f /etc/chromium/policies/managed/pi-streamer.json /etc/chromium-browser/policies/managed/pi-streamer.json \
+  /etc/chromium/policies/managed/pi-streamer-adblock.json /etc/chromium-browser/policies/managed/pi-streamer-adblock.json
 rm -rf "$TARGET_HOME/.config/pi-streamer-chromium"
 if [ "${1:-}" = "--purge" ]; then
   rm -rf /etc/pi-streamer
 else
-  echo "Kept /etc/pi-streamer/sites.json and remote.env (use --purge to remove them)"
+  echo "Kept /etc/pi-streamer/sites.json, remote.env and adblock.json (use --purge to remove them)"
 fi
 
 echo "==> Restoring normal boot"
