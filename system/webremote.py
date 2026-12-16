@@ -12,6 +12,8 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import adblock
+import links
 from vinput import GO_HOME
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web-remote.html")
@@ -36,6 +38,7 @@ BUTTONS = {
     "pageup": ["KEY_PAGEUP"],
     "pagedown": ["KEY_PAGEDOWN"],
     "reload": ["KEY_F5"],
+    "close": ["KEY_LEFTCTRL", "KEY_W"],  # close the pop-up window or tab in front (the stream behind stays)
     "fullscreen": ["KEY_F"],  # most web video players, ESPN's included, toggle full screen on F
 }
 
@@ -52,6 +55,11 @@ def parse_command(obj):
     {"click": "left"}         -> ("click", "left")
     {"scroll": n}             -> ("scroll", n)        wheel clicks, +down, clamped to +-15
     {"text": "hello"}         -> ("text", "hello")    up to 200 characters
+    {"link": {"url": u, "save": true, "name": n}}
+                              -> ("link", {...})      open a link on the TV; save it as a menu tile if asked
+    {"forget": "name"}        -> ("forget", "name")   take a saved link out of the menu
+    {"adblock": {"action": "on" | "off" | "allow" | "unallow", "site": s}}
+                              -> ("adblock", {...})   turn the ad blocker on/off, or leave a site alone
     """
     if not isinstance(obj, dict) or len(obj) != 1:
         raise ValueError("send exactly one command")
@@ -76,6 +84,36 @@ def parse_command(obj):
         if not isinstance(arg, str) or len(arg) > MAX_TEXT:
             raise ValueError(f"text must be at most {MAX_TEXT} characters")
         return kind, arg
+    if kind == "link":
+        if not isinstance(arg, dict) or not set(arg) <= {"url", "name", "save", "open"}:
+            raise ValueError("link needs url, and optionally name, save and open")
+        try:
+            url = links.normalize_url(arg.get("url"))
+        except links.LinkError as err:
+            raise ValueError(str(err)) from err
+        name = arg.get("name") or ""
+        if not isinstance(name, str) or len(name) > links.MAX_NAME:
+            raise ValueError(f"name must be at most {links.MAX_NAME} characters")
+        save, opening = arg.get("save", False), arg.get("open", True)
+        if not isinstance(save, bool) or not isinstance(opening, bool) or not (save or opening):
+            raise ValueError("link needs save and/or open")
+        return kind, {"url": url, "name": name, "save": save, "open": opening}
+    if kind == "forget":
+        if not isinstance(arg, str) or not arg.strip() or len(arg) > links.MAX_NAME:
+            raise ValueError("forget needs a link name")
+        return kind, arg
+    if kind == "adblock":
+        if not isinstance(arg, dict) or not set(arg) <= {"action", "site"}:
+            raise ValueError("adblock needs action, and site for allow/unallow")
+        action = arg.get("action")
+        if action in ("on", "off"):
+            return kind, {"action": action, "site": None}
+        if action in ("allow", "unallow"):
+            try:
+                return kind, {"action": action, "site": adblock.clean_site(arg.get("site"))}
+            except adblock.AdblockError as err:
+                raise ValueError(str(err)) from err
+        raise ValueError("adblock action must be on, off, allow or unallow")
     raise ValueError(f"unknown command {kind!r}")
 
 
@@ -90,7 +128,27 @@ def run_command(out, kind, arg):
         out.scroll(arg)
     elif kind == "text":
         return {"skipped": out.type_text(arg)}
+    elif kind == "link":
+        return use_link(arg)
+    elif kind == "forget":
+        links.remove_link(arg)
+        return {"links": links.list_links()}
+    elif kind == "adblock":
+        adblock.change(arg["action"], arg["site"])
+        return {"adblock": adblock.status()}
     return {}
+
+
+def use_link(arg, links_mod=links):
+    result = {}
+    if arg["save"]:
+        entry, how = links_mod.add_link(arg["name"], arg["url"])
+        result["saved"] = how
+        result["name"] = entry["name"]
+        result["links"] = links_mod.list_links()
+    if arg["open"]:
+        result["opened"] = links_mod.open_link(arg["url"])
+    return result
 
 
 def is_local(address):
@@ -134,6 +192,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._reply(200, f.read(), "text/html; charset=utf-8")
         elif self.path == "/health":
             self._reply(200, {"ok": True})
+        elif self.path == "/links":
+            self._reply(200, {"links": links.list_links()})
+        elif self.path == "/adblock":
+            try:
+                self._reply(200, {"adblock": adblock.status()})
+            except adblock.AdblockError as err:
+                self._reply(500, {"error": str(err)})
         else:
             self._reply(404, {"error": "not found"})
 
@@ -156,6 +221,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             result = run_command(self.out, kind, arg)
+        except (links.LinkError, adblock.AdblockError) as err:
+            self._reply(400, {"error": str(err)})
+            return
         except OSError as err:
             self._reply(500, {"error": f"could not send input: {err}"})
             return

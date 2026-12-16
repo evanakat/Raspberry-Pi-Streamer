@@ -1,0 +1,6 @@
+{
+  "_help": "Ad blocking in the TV's browser (uBlock Origin Lite). enabled: true or false. level: basic, optimal or complete. allow: sites where ads are not blocked. Change it with: sudo pi-streamer-adblock on|off|allow <site>|unallow <site>",
+  "enabled": true,
+  "level": "optimal",
+  "allow": []
+}

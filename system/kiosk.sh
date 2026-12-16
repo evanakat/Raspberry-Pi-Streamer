@@ -22,6 +22,14 @@ python3 "${APP_DIR}/system/build_sites.py" \
 mkdir -p "${HOME}/.cache"
 python3 "${APP_DIR}/system/audio.py" >"${HOME}/.cache/pi-streamer-audio.log" 2>&1 &
 
+# A link sent from the phone remote or pi-streamer-link opens instead of the
+# menu, once. Home (which restarts Chromium) brings the menu back.
+START_PAGE="file://${APP_DIR}/menu/index.html"
+LINK="$(python3 "${APP_DIR}/system/links.py" take 2>/dev/null || true)"
+if [ -n "$LINK" ]; then
+  START_PAGE="$LINK"
+fi
+
 # If Chromium was killed (power cut, crash), clear the "restore pages?" prompt.
 PREFS="${PROFILE_DIR}/Default/Preferences"
 if [ -f "$PREFS" ]; then
@@ -43,4 +51,4 @@ exec cage -d -s -- "$BROWSER" \
   --autoplay-policy=no-user-gesture-required \
   --start-fullscreen \
   --enable-spatial-navigation \
-  "file://${APP_DIR}/menu/index.html"
+  "$START_PAGE"

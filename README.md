@@ -136,6 +136,59 @@ need pairing. They have arrows, OK, Back and Home buttons and a motion
 pointer, so you can also click things the arrows can't reach. Home opens the
 Pi Streamer menu (set by `config/chromium-policy.json`).
 
+## Opening your own links
+
+You can send any web address to the TV and it opens full screen in Chromium.
+
+**From the phone remote:** under *Links*, paste the address and tap
+*Open on TV*. To keep it, give it a name and tap *Save & open*: it becomes a
+tile in the menu, and also shows in the phone's list so you can reopen it with
+one tap (or *Remove* it). Press *Home* to get back to the menu.
+
+**From the command line** (over SSH):
+
+```bash
+sudo pi-streamer-link open https://example.com/live      # open it now
+sudo pi-streamer-link add "My stream" https://example.com/live --open   # save as a tile and open
+sudo pi-streamer-link remove "My stream"
+pi-streamer-link list
+```
+
+Links you save go into `/etc/pi-streamer/sites.json` (below). Once there are two
+or more, the Pi shows the menu at start-up instead of jumping straight into the
+only site. You choose what you add; make sure you have the right to watch it.
+
+## Ad blocker
+
+Ads and pop-ups are blocked in the TV's browser by
+[uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home). Chromium
+downloads it from the Chrome Web Store the first time it starts after
+`install.sh` (it needs internet; `pi-streamer-doctor` shows whether it's in).
+The original uBlock Origin no longer runs in Chromium, so this is the Lite one.
+
+If a site won't play or complains about the ad blocker, leave just that site
+alone. **From the phone remote:** under *Ad blocker*, type the site and tap
+*Allow ads*, or tap *Don't block* to turn it off everywhere. **From the command
+line:**
+
+```bash
+pi-streamer-adblock status
+sudo pi-streamer-adblock allow espn.com      # don't block ads on one site
+sudo pi-streamer-adblock unallow espn.com    # block them there again
+sudo pi-streamer-adblock off                 # or on
+sudo pi-streamer-adblock level complete      # basic, optimal (default) or complete
+```
+
+**Stuck pop-up?** Tap *Close pop-up* on the phone remote (it presses Ctrl+W, so
+the stream behind it stays open), or run `pi-streamer-close` over SSH.
+`pi-streamer-close --all` restarts the browser back to the menu, like *Home*.
+Chromium's own pop-up blocker is also switched on.
+
+Each ad blocker change restarts the browser to the menu. Settings live in
+`/etc/pi-streamer/adblock.json`, which re-running `install.sh` keeps.
+Ads stitched into the video stream itself (common on live TV and ESPN) can't be
+removed by any browser ad blocker.
+
 ## Changing the sites in the menu
 
 The list of sites lives in `/etc/pi-streamer/sites.json` on the Pi. The
@@ -174,6 +227,9 @@ never overwrites your edited list.
 | 1080p | `install.sh` | Adds `video=HDMI-A-1:1920x1080M@60` to `cmdline.txt` |
 | TV control | `system/cec-setup.sh` | Registers as a CEC playback device, wakes the TV and switches its input |
 | Site list | `config/sites.json`, `system/build_sites.py` | Default list, and the script that checks it and feeds it to the menu |
+| Close pop-up | `system/closewin.py` | `pi-streamer-close`: closes the window in front (Ctrl+W) through the remote service |
+| Ad blocker | `system/adblock.py`, `config/adblock.json` | `pi-streamer-adblock`: installs uBlock Origin Lite through a Chromium policy and sets it up |
+| Links | `system/links.py` | `pi-streamer-link`: open any link on the TV, save or remove menu tiles |
 | Menu | `menu/index.html` | The page the kiosk shows (skipped when the list has one site) |
 | DRM | `install.sh` | Installs Widevine (`libwidevinecdm0`) so ESPN's protected streams play |
 | Remote | `system/remote.py` | Turns TV remote buttons into keys the browser understands |
