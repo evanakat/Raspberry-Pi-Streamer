@@ -134,6 +134,21 @@ fi
 # Auto-login and kiosk
 if grep -q '# pi-streamer kiosk' /home/*/.bash_profile 2>/dev/null; then ok "Kiosk starts on login"; else bad "Kiosk not set to start: re-run sudo ./install.sh"; fi
 
+# Ad blocker
+if [ -f "$APP_DIR/system/adblock.py" ]; then
+  if python3 "$APP_DIR/system/adblock.py" status 2>/dev/null | grep -q '^Ad blocker: on'; then
+    if ! ls /etc/chromium/policies/managed/pi-streamer-adblock.json /etc/chromium-browser/policies/managed/pi-streamer-adblock.json >/dev/null 2>&1; then
+      bad "Ad blocker is on but Chromium wasn't told: sudo pi-streamer-adblock apply"
+    elif ls -d /home/*/.config/pi-streamer-chromium/Default/Extensions/ddkjiahejlhfcafbddmgiahcphecmpfh >/dev/null 2>&1; then
+      ok "Ad blocker on (uBlock Origin Lite installed in the browser)"
+    else
+      note "Ad blocker is on; Chromium downloads uBlock Origin Lite from the Chrome Web Store the next time it starts with internet (reboot, then check again)"
+    fi
+  else
+    note "Ad blocker is off (turn it on: sudo pi-streamer-adblock on)"
+  fi
+fi
+
 # Internet
 if command -v curl >/dev/null; then
   if curl -fsS -m 8 -A "Mozilla/5.0" -o /dev/null https://www.espn.com/watch/ 2>/dev/null; then ok "Can reach ESPN Watch"; else bad "Can't reach https://www.espn.com/watch/ (check Wi-Fi)"; fi

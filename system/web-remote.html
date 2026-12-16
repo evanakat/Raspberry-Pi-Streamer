@@ -40,12 +40,12 @@
       border-radius: 12px; padding: 12px; min-width: 0; user-select: text; -webkit-user-select: text; }
     .type button { padding: 0 18px; }
     #linkform { display: grid; gap: 8px; margin-bottom: 10px; }
-    #linkform .go { background: #2a5d9f; }
-    #saved { list-style: none; padding: 0; margin: 0 0 10px; }
-    #saved li { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px; }
-    #saved li button { min-height: 48px; text-align: left; padding: 0 14px; overflow: hidden;
+    #linkform .go, button.on { background: #2a5d9f; }
+    #saved, #adallow { list-style: none; padding: 0; margin: 0 0 10px; }
+    #saved li, #adallow li { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px; }
+    #saved li button, #adallow li button { min-height: 48px; text-align: left; padding: 0 14px; overflow: hidden;
       text-overflow: ellipsis; white-space: nowrap; }
-    #saved li button.x { text-align: center; padding: 0 16px; background: #2a1f24; color: #ff9a9a; }
+    button.x, #saved li button.x, #adallow li button.x { text-align: center; padding: 0 16px; background: #2a1f24; color: #ff9a9a; }
     small { color: #6f8297; font-size: 13px; display: block; margin-top: 6px; }
   </style>
 </head>
@@ -56,6 +56,10 @@
     <button data-b="back">&#8617; Back</button>
     <button data-b="home" class="home">&#8962; Home</button>
     <button data-b="playpause">&#9199; Play</button>
+  </div>
+  <div class="row r2">
+    <button data-b="close" class="x">&#10005; Close pop-up</button>
+    <button data-b="esc">Esc</button>
   </div>
 
   <div class="pad">
@@ -82,6 +86,18 @@
   </form>
   <ul id="saved"></ul>
   <small>Links open full screen. Press Home to get back to the menu. Saved links become tiles in the menu.</small>
+
+  <h2>Ad blocker</h2>
+  <div class="row r2">
+    <button type="button" id="adon">Block ads</button>
+    <button type="button" id="adoff">Don't block</button>
+  </div>
+  <form id="adform" class="type" autocomplete="off">
+    <input id="adsite" type="text" inputmode="url" placeholder="Site that breaks (e.g. espn.com)" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button type="submit">Allow ads</button>
+  </form>
+  <ul id="adallow"></ul>
+  <small id="adstate">Blocks ads and pop-ups with uBlock Origin Lite. If a site won't play, allow ads on just that site. Changes restart the TV's browser to the menu.</small>
 
   <h2>Touchpad</h2>
   <div class="touch">
@@ -251,6 +267,44 @@
     document.getElementById("linkform").addEventListener("submit", ev => { ev.preventDefault(); sendLink(false); });
     document.getElementById("linksave").addEventListener("click", () => sendLink(true));
     fetch("/links").then(r => r.json()).then(j => showLinks(j.links || [])).catch(() => {});
+    // Ad blocker: on/off, and sites where ads are allowed.
+    const adOn = document.getElementById("adon");
+    const adOff = document.getElementById("adoff");
+    const adAllow = document.getElementById("adallow");
+    function showAdblock(a) {
+      if (!a) return;
+      adOn.className = a.enabled ? "on" : "";
+      adOff.className = a.enabled ? "" : "on";
+      adOn.setAttribute("aria-pressed", a.enabled);
+      adOff.setAttribute("aria-pressed", !a.enabled);
+      adAllow.innerHTML = "";
+      a.allow.forEach(site => {
+        const li = document.createElement("li");
+        const name = document.createElement("button");
+        name.textContent = "Ads allowed: " + site;
+        name.disabled = true;
+        const del = document.createElement("button");
+        del.className = "x";
+        del.textContent = "Block again";
+        del.addEventListener("click", () => adblock({ action: "unallow", site: site }, "Blocking ads on " + site + " again"));
+        li.append(name, del);
+        adAllow.appendChild(li);
+      });
+    }
+    function adblock(cmd, done) {
+      buzz();
+      return send({ adblock: cmd }).then(j => { showAdblock(j.adblock); setStatus(done); })
+        .catch(err => setStatus(err.message, true));
+    }
+    adOn.addEventListener("click", () => adblock({ action: "on" }, "Ad blocker on"));
+    adOff.addEventListener("click", () => adblock({ action: "off" }, "Ad blocker off"));
+    document.getElementById("adform").addEventListener("submit", ev => {
+      ev.preventDefault();
+      const box = document.getElementById("adsite");
+      if (!box.value.trim()) { box.focus(); return; }
+      adblock({ action: "allow", site: box.value.trim() }, "Ads allowed on that site").then(() => { box.value = ""; });
+    });
+    fetch("/adblock").then(r => r.json()).then(j => showAdblock(j.adblock)).catch(() => {});
   </script>
 </body>
 </html>
