@@ -46,11 +46,32 @@ apt-get install -y libwidevinecdm0 || echo "Warning: libwidevinecdm0 not availab
 # headphone jack, so the TV gets no sound. PipeWire (with its PulseAudio
 # bridge, which Chromium uses) lets pi-streamer-audio send sound over HDMI.
 apt-get install -y --no-install-recommends pipewire pipewire-pulse wireplumber pulseaudio-utils alsa-utils
-# VPN: NetworkManager (Pi OS's network manager) makes the connections; nftables
-# runs the kill switch. Nothing connects until you add a config and pick it.
-apt-get install -y --no-install-recommends wireguard-tools network-manager-openvpn nftables \
-  || warn "VPN packages not installed; pi-streamer-vpn won't work"
 systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service || warn "could not enable PipeWire for users"
+
+step "Removing the old VPN feature, if an earlier version installed it"
+# Older versions had a VPN (pi-streamer-vpn, with PIA or Proton VPN). Turn it
+# off first, so its kill switch can't leave the Pi without internet, then
+# remove its services, files and saved VPN logins.
+remove_old_vpn() {
+  if [ -x /opt/pi-streamer/system/vpn.py ]; then
+    timeout 60 /opt/pi-streamer/system/vpn.py off >/dev/null 2>&1 || true
+  fi
+  nft delete table inet pi_streamer_vpn 2>/dev/null || true
+  if command -v nmcli >/dev/null 2>&1 && nmcli -t -f NAME connection show 2>/dev/null | grep -qx pi-streamer-vpn; then
+    nmcli connection delete pi-streamer-vpn >/dev/null 2>&1 || true
+  fi
+  systemctl disable --now pi-streamer-vpn-refresh.timer pi-streamer-vpn-refresh.service \
+    pi-streamer-vpn.service 2>/dev/null || true
+  rm -f /etc/systemd/system/pi-streamer-vpn.service /etc/systemd/system/pi-streamer-vpn-refresh.service \
+    /etc/systemd/system/pi-streamer-vpn-refresh.timer /usr/local/bin/pi-streamer-vpn
+  rm -rf /etc/pi-streamer/vpn /opt/pi-streamer/proton-venv /run/pi-streamer
+  rm -f /etc/pi-streamer/vpn.env /var/lib/pi-streamer/vpn-current \
+    /var/lib/pi-streamer/pia-regions.json /var/lib/pi-streamer/proton-regions.json
+  systemctl daemon-reload
+}
+if [ -e /usr/local/bin/pi-streamer-vpn ] || [ -e /etc/pi-streamer/vpn ] || [ -e /etc/systemd/system/pi-streamer-vpn.service ]; then
+  remove_old_vpn
+fi
 
 step "Copying files to $APP_DIR"
 mkdir -p "$APP_DIR"
@@ -58,14 +79,13 @@ rm -rf "$APP_DIR/system" "$APP_DIR/menu"   # drop files from older versions
 cp -r "$SRC_DIR/system" "$SRC_DIR/menu" "$APP_DIR/"
 rm -rf "$APP_DIR/system/__pycache__"
 chmod +x "$APP_DIR"/system/*.sh "$APP_DIR"/system/*.py "$APP_DIR"/system/pi-streamer-reload \
-  "$APP_DIR"/system/pi-streamer-doctor "$APP_DIR"/system/pi-streamer-remote-debug "$APP_DIR"/system/vpn.py
+  "$APP_DIR"/system/pi-streamer-doctor "$APP_DIR"/system/pi-streamer-remote-debug
 mkdir -p "$APP_DIR/menu/generated"
 chown "$TARGET_USER:$TARGET_USER" "$APP_DIR/menu/generated"
 ln -sf "$APP_DIR/system/pi-streamer-reload" /usr/local/bin/pi-streamer-reload
 ln -sf "$APP_DIR/system/pi-streamer-doctor" /usr/local/bin/pi-streamer-doctor
 ln -sf "$APP_DIR/system/audio.py" /usr/local/bin/pi-streamer-audio
 ln -sf "$APP_DIR/system/pi-streamer-remote-debug" /usr/local/bin/pi-streamer-remote-debug
-ln -sf "$APP_DIR/system/vpn.py" /usr/local/bin/pi-streamer-vpn
 
 step "Installing the editable site list"
 mkdir -p /etc/pi-streamer
@@ -76,16 +96,6 @@ else
 fi
 if [ ! -f /etc/pi-streamer/remote.env ]; then
   install -m 644 "$SRC_DIR/config/remote.env" /etc/pi-streamer/remote.env
-fi
-
-step "Setting up the VPN folder (optional: see the README)"
-install -d -m 700 /etc/pi-streamer/vpn
-install -m 644 "$SRC_DIR/config/vpn/README.txt" /etc/pi-streamer/vpn/README.txt
-[ -f /etc/pi-streamer/vpn.env ] || install -m 644 "$SRC_DIR/config/vpn.env" /etc/pi-streamer/vpn.env
-chmod 600 /etc/pi-streamer/vpn/*.conf /etc/pi-streamer/vpn/*.ovpn /etc/pi-streamer/vpn/*.txt 2>/dev/null || true
-chmod 644 /etc/pi-streamer/vpn/README.txt
-if ! systemctl is-active --quiet NetworkManager; then
-  warn "NetworkManager is not running; the VPN needs it (it is the default on Pi OS Bookworm and later)"
 fi
 
 step "Making Home buttons on USB and air-mouse remotes open the Pi Streamer menu"
@@ -123,10 +133,8 @@ fi
 step "Enabling the HDMI-CEC service (TV power and remote)"
 install -m 644 "$SRC_DIR/system/pi-streamer-cec.service" /etc/systemd/system/
 install -m 644 "$SRC_DIR/system/pi-streamer-remote.service" /etc/systemd/system/
-install -m 644 "$SRC_DIR/system/pi-streamer-vpn.service" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now pi-streamer-cec.service pi-streamer-remote.service || warn "services will start on reboot"
-systemctl enable pi-streamer-vpn.service || warn "could not enable the VPN service"
 
 step "Starting the menu automatically on login"
 PROFILE="$TARGET_HOME/.bash_profile"
@@ -149,6 +157,5 @@ fi
 step "Done"
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo "Phone remote: open http://${IP:-<pi-address>}:8080 on a phone on the same Wi-Fi"
-echo "VPN (optional): sudo pi-streamer-vpn pia-login   (Private Internet Access: every US state)"
 echo "Check everything with: pi-streamer-doctor"
 echo "Then reboot to start Pi Streamer: sudo reboot"

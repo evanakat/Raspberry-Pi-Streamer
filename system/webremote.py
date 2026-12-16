@@ -10,10 +10,8 @@ X-Pi-Remote header, which other websites can't add without the Pi's say-so.
 import ipaddress
 import json
 import os
-import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import vpn
 from vinput import GO_HOME
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web-remote.html")
@@ -54,7 +52,6 @@ def parse_command(obj):
     {"click": "left"}         -> ("click", "left")
     {"scroll": n}             -> ("scroll", n)        wheel clicks, +down, clamped to +-15
     {"text": "hello"}         -> ("text", "hello")    up to 200 characters
-    {"vpn": "texas"}          -> ("vpn", "texas")     a config name, or "off"
     """
     if not isinstance(obj, dict) or len(obj) != 1:
         raise ValueError("send exactly one command")
@@ -79,10 +76,6 @@ def parse_command(obj):
         if not isinstance(arg, str) or len(arg) > MAX_TEXT:
             raise ValueError(f"text must be at most {MAX_TEXT} characters")
         return kind, arg
-    if kind == "vpn":
-        if not isinstance(arg, str) or not (arg == "off" or vpn.NAME_RE.match(arg)):
-            raise ValueError("vpn needs a location name or off")
-        return kind, arg
     raise ValueError(f"unknown command {kind!r}")
 
 
@@ -97,31 +90,7 @@ def run_command(out, kind, arg):
         out.scroll(arg)
     elif kind == "text":
         return {"skipped": out.type_text(arg)}
-    elif kind == "vpn":
-        return switch_vpn(out, arg)
     return {}
-
-
-VPN_LOCK = threading.Lock()
-
-
-def switch_vpn(out, name, vpn_mod=vpn):
-    """Turn the VPN on (named location) or off, then reload the page so the
-    site sees the new location."""
-    if not VPN_LOCK.acquire(blocking=False):
-        raise vpn_mod.VpnError("already switching the VPN; wait a moment")
-    try:
-        if name == "off":
-            vpn_mod.off()
-        else:
-            vpn_mod.use(name)
-    finally:
-        VPN_LOCK.release()
-    try:
-        out.do(BUTTONS["reload"])
-    except OSError:
-        pass
-    return {"vpn": vpn_mod.status(with_location=True)}
 
 
 def is_local(address):
@@ -165,8 +134,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._reply(200, f.read(), "text/html; charset=utf-8")
         elif self.path == "/health":
             self._reply(200, {"ok": True})
-        elif self.path == "/vpn":
-            self._reply(200, vpn.status(with_location=True))
         else:
             self._reply(404, {"error": "not found"})
 
@@ -189,9 +156,6 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             result = run_command(self.out, kind, arg)
-        except vpn.VpnError as err:
-            self._reply(500, {"error": f"VPN: {err}"})
-            return
         except OSError as err:
             self._reply(500, {"error": f"could not send input: {err}"})
             return

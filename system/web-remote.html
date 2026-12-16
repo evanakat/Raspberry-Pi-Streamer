@@ -39,14 +39,6 @@
     input { font: inherit; font-size: 17px; color: inherit; background: #131c26; border: 1px solid #263545;
       border-radius: 12px; padding: 12px; min-width: 0; user-select: text; -webkit-user-select: text; }
     .type button { padding: 0 18px; }
-    #vpnstate { font-size: 15px; margin-bottom: 10px; line-height: 1.4; }
-    #vpnstate b { color: #6fcf97; font-weight: 600; }
-    #vpnstate.warn b { color: #ffb86b; }
-    #vpnpick { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; }
-    #vpnpick select { font: inherit; font-size: 17px; color: inherit; background: #131c26;
-      border: 1px solid #263545; border-radius: 12px; padding: 12px; min-width: 0; }
-    #vpnpick button { padding: 0 18px; background: #2a5d9f; }
-    #vpnpick :disabled, #vpnoff:disabled { opacity: .5; }
     small { color: #6f8297; font-size: 13px; display: block; margin-top: 6px; }
   </style>
 </head>
@@ -99,18 +91,6 @@
     <button data-b="reload">Reload</button>
   </div>
   <small>Passwords you type here go straight to the TV and are not saved.</small>
-
-  <h2>Location (VPN)</h2>
-  <div id="vpnstate">Checking&hellip;</div>
-  <form id="vpnpick">
-    <select id="vpnselect" aria-label="VPN location"></select>
-    <button type="submit">Connect</button>
-  </form>
-  <div class="row r2">
-    <button id="vpnoff">VPN off (home)</button>
-    <button id="vpncheck">Where am I?</button>
-  </div>
-  <small id="vpnhelp">No VPN locations yet. On the Pi, run <code>sudo pi-streamer-vpn pia-login</code> once with your Private Internet Access login, and every US state shows up here (see the README).</small>
 
   <script>
     const statusEl = document.getElementById("status");
@@ -208,66 +188,6 @@
         setStatus(j.skipped ? `Typed (skipped ${j.skipped} character(s) it can't type)` : "Typed");
       }).catch(() => {});
     });
-
-    // VPN: pick which US state websites think the TV is in.
-    const vpnState = document.getElementById("vpnstate");
-    const vpnPick = document.getElementById("vpnpick");
-    const vpnSelect = document.getElementById("vpnselect");
-    const vpnOff = document.getElementById("vpnoff");
-    let vpnBusy = false;
-    function place(loc) {
-      if (!loc) return "unknown";
-      return [loc.city, loc.region].filter(Boolean).join(", ") || loc.ip || "unknown";
-    }
-    function showVpn(v) {
-      const where = v.location ? place(v.location) : "couldn't check";
-      let text;
-      if (!v.current) text = `VPN off. Websites see: <b></b>`;
-      else if (v.connected) text = `VPN on (${v.label}). Websites see: <b></b>`;
-      else text = `${v.label} chosen but not connected` + (v.kill_switch ? " (internet blocked)" : "") + `. Websites see: <b></b>`;
-      vpnState.innerHTML = text;
-      vpnState.querySelector("b").textContent = where;
-      vpnState.className = v.current && !v.connected ? "warn" : "";
-      const keep = vpnSelect.value;
-      vpnSelect.innerHTML = "";
-      v.choices.forEach(c => {
-        const o = document.createElement("option");
-        o.value = c.name;
-        o.textContent = c.label + (c.name === v.current ? " (current)" : "");
-        vpnSelect.appendChild(o);
-      });
-      vpnSelect.value = v.current || keep || (v.choices[0] && v.choices[0].name) || "";
-      vpnPick.style.display = v.choices.length ? "" : "none";
-      document.getElementById("vpnhelp").style.display = v.choices.length ? "none" : "";
-      vpnOff.disabled = !v.current;
-    }
-    function setVpnBusy(on) {
-      vpnBusy = on;
-      vpnPick.querySelectorAll("select, button").forEach(b => { b.disabled = on; });
-      if (on) vpnOff.disabled = true;  // showVpn sets it again afterwards
-    }
-    function loadVpn() {
-      vpnState.textContent = "Checking…";
-      fetch("/vpn").then(r => r.json()).then(showVpn)
-        .catch(() => { vpnState.textContent = "Couldn't get the VPN status."; });
-    }
-    function switchVpn(name, labelText) {
-      if (vpnBusy) return;
-      buzz();
-      setVpnBusy(true);
-      vpnState.textContent = name === "off" ? "Turning the VPN off…" : `Connecting to ${labelText}…`;
-      send({ vpn: name }).then(j => showVpn(j.vpn))
-        .catch(err => { vpnState.textContent = err.message; setTimeout(loadVpn, 3000); })
-        .finally(() => setVpnBusy(false));
-    }
-    vpnPick.addEventListener("submit", ev => {
-      ev.preventDefault();
-      const o = vpnSelect.selectedOptions[0];
-      if (o) switchVpn(o.value, o.textContent.replace(" (current)", ""));
-    });
-    vpnOff.addEventListener("click", () => switchVpn("off"));
-    document.getElementById("vpncheck").addEventListener("click", loadVpn);
-    loadVpn();
   </script>
 </body>
 </html>
