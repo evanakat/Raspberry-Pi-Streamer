@@ -50,11 +50,6 @@ apt-get install -y --no-install-recommends pipewire pipewire-pulse wireplumber p
 # runs the kill switch. Nothing connects until you add a config and pick it.
 apt-get install -y --no-install-recommends wireguard-tools network-manager-openvpn nftables \
   || warn "VPN packages not installed; pi-streamer-vpn won't work"
-# Proton VPN sign-in uses Proton's open-source login library (python-proton-core),
-# which isn't packaged for Pi OS, so it goes in its own small Python environment.
-apt-get install -y --no-install-recommends git gnupg python3-venv python3-requests python3-bcrypt \
-  python3-gnupg python3-openssl python3-aiohttp python3-cryptography \
-  || warn "Proton VPN sign-in packages not installed"
 systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service || warn "could not enable PipeWire for users"
 
 step "Copying files to $APP_DIR"
@@ -86,18 +81,6 @@ fi
 if [ ! -f /etc/pi-streamer/remote.env ]; then
   install -m 644 "$SRC_DIR/config/remote.env" /etc/pi-streamer/remote.env
 fi
-
-step "Installing Proton VPN sign-in support"
-PROTON_VENV="$APP_DIR/proton-venv"
-PROTON_CORE="git+https://github.com/ProtonVPN/python-proton-core@v0.7.4"
-if [ ! -x "$PROTON_VENV/bin/python3" ]; then
-  python3 -m venv --system-site-packages "$PROTON_VENV" || warn "could not make $PROTON_VENV"
-fi
-if [ -x "$PROTON_VENV/bin/pip" ] && ! "$PROTON_VENV/bin/python3" -c 'import proton.session' 2>/dev/null; then
-  "$PROTON_VENV/bin/pip" install --quiet --no-deps "$PROTON_CORE" \
-    || warn "could not install Proton's login library; sudo pi-streamer-vpn proton-login won't work"
-fi
-rm -f /etc/pi-streamer/vpn/pia-login.txt /var/lib/pi-streamer/pia-regions.json   # PIA support was removed
 
 step "Setting up the VPN folder (optional: see the README)"
 install -d -m 700 /etc/pi-streamer/vpn
@@ -144,12 +127,10 @@ fi
 step "Enabling the HDMI-CEC service (TV power and remote)"
 install -m 644 "$SRC_DIR/system/pi-streamer-cec.service" /etc/systemd/system/
 install -m 644 "$SRC_DIR/system/pi-streamer-remote.service" /etc/systemd/system/
-install -m 644 "$SRC_DIR/system/pi-streamer-vpn.service" "$SRC_DIR/system/pi-streamer-vpn-refresh.service" \
-  "$SRC_DIR/system/pi-streamer-vpn-refresh.timer" /etc/systemd/system/
+install -m 644 "$SRC_DIR/system/pi-streamer-vpn.service" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now pi-streamer-cec.service pi-streamer-remote.service || warn "services will start on reboot"
 systemctl enable pi-streamer-vpn.service || warn "could not enable the VPN service"
-systemctl enable --now pi-streamer-vpn-refresh.timer || warn "could not enable the daily Proton key renewal"
 
 step "Starting the menu automatically on login"
 PROFILE="$TARGET_HOME/.bash_profile"
@@ -173,6 +154,6 @@ step "Done"
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo "Phone remote: open http://${IP:-<pi-address>}:8080 on a phone on the same Wi-Fi"
 echo "Open or save any link: use Links on the phone remote, or sudo pi-streamer-link add \"Name\" https://..."
-echo "VPN (optional): sudo pi-streamer-vpn proton-login   (Proton VPN: its US locations, no files to download)"
+echo "VPN (optional): sudo pi-streamer-vpn pia-login   (Private Internet Access: every US state)"
 echo "Check everything with: pi-streamer-doctor"
 echo "Then reboot to start Pi Streamer: sudo reboot"
