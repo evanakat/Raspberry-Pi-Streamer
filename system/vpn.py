@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""pi-streamer-vpn: make the Pi appear to be in another US state through any VPN.
+"""pi-streamer-vpn: make the Pi appear to be in another US state through a VPN.
 
-Put one config file per location in /etc/pi-streamer/vpn/, named after the
-place, from whatever VPN provider you pay for:
+Proton VPN (no files to download):
+    sudo pi-streamer-vpn proton-login      sign in once; Proton's US locations become choices
+
+Or put one config file per location in /etc/pi-streamer/vpn/, named after the
+place, from any other provider:
 
     /etc/pi-streamer/vpn/texas.conf        WireGuard (preferred)
     /etc/pi-streamer/vpn/new-york.ovpn     OpenVPN (needs openvpn-auth.txt)
 
 Then:
     sudo pi-streamer-vpn list              locations you can pick
-    sudo pi-streamer-vpn use texas         connect through texas.conf
+    sudo pi-streamer-vpn use texas         connect
     sudo pi-streamer-vpn off               back to your home connection
     pi-streamer-vpn status                 which VPN is on and where the Pi appears to be
 
@@ -30,7 +33,7 @@ import sys
 import time
 import urllib.request
 
-import pia
+import protonvpn
 
 VPN_DIR = os.environ.get("PI_STREAMER_VPN_DIR", "/etc/pi-streamer/vpn")
 STATE_FILE = os.environ.get("PI_STREAMER_VPN_STATE", "/var/lib/pi-streamer/vpn-current")
@@ -48,7 +51,7 @@ LAN_V4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "25
 LAN_V6 = ["fe80::/10", "fc00::/7", "ff00::/8"]
 
 
-VpnError = pia.VpnError   # one error class, so PIA problems are VPN problems too
+VpnError = protonvpn.VpnError   # one error class, so Proton problems are VPN problems too
 
 
 # ---------- config files ----------
@@ -58,9 +61,9 @@ def label(name):
     return " ".join(w.capitalize() for w in re.split(r"[-_]+", name) if w)
 
 
-def list_choices(vpn_dir=None, pia_regions=None):
+def list_choices(vpn_dir=None, proton_regions=None):
     """Locations you can pick, sorted: config files [{"name", "label", "kind", "path"}]
-    plus, with a PIA login, PIA regions [{"name", "label", "kind": "pia", "region"}]."""
+    plus, when signed in to Proton, its US locations [{"name", "label", "kind": "proton", "region"}]."""
     vpn_dir = vpn_dir or VPN_DIR
     try:
         entries = sorted(os.listdir(vpn_dir))
@@ -76,12 +79,12 @@ def list_choices(vpn_dir=None, pia_regions=None):
         seen.add(name)
         out.append({"name": name, "label": label(name), "kind": kind,
                     "path": os.path.join(vpn_dir, entry)})
-    # With a PIA login saved, every PIA US region is a choice too (files win on a name clash).
-    if pia.have_login(vpn_dir):
-        for region in (pia_regions if pia_regions is not None else pia.cached_regions()):
+    # Signed in to Proton: every Proton US location is a choice too (files win on a name clash).
+    if protonvpn.have_login(vpn_dir):
+        for region in (proton_regions if proton_regions is not None else protonvpn.cached_regions()):
             if region["name"] not in seen and NAME_RE.match(region["name"]):
                 seen.add(region["name"])
-                out.append({"name": region["name"], "label": region["label"], "kind": "pia",
+                out.append({"name": region["name"], "label": region["label"], "kind": "proton",
                             "region": region})
         out.sort(key=lambda c: c["label"].lower())
     return out
@@ -93,8 +96,8 @@ def find_choice(name, vpn_dir=None):
     for choice in list_choices(vpn_dir):
         if choice["name"] == name:
             return choice
-    if pia.have_login(vpn_dir):  # maybe the cached PIA list is old or missing
-        for choice in list_choices(vpn_dir, pia_regions=pia.regions(refresh=True)):
+    if protonvpn.have_login(vpn_dir):  # maybe the cached Proton list is old or missing
+        for choice in list_choices(vpn_dir, proton_regions=protonvpn.regions(vpn_dir, refresh=True)):
             if choice["name"] == name:
                 return choice
     names = ", ".join(c["name"] for c in list_choices(vpn_dir)) or "none yet"
@@ -336,8 +339,8 @@ def use(name, run=subprocess.run, forget_on_fail=True):
     # Drop any current VPN and kill switch first, so the lookups below can reach the internet.
     off(run=run, forget=False)
     try:
-        if choice["kind"] == "pia":
-            text = pia.build_config(choice["region"], VPN_DIR, run=run)
+        if choice["kind"] == "proton":
+            text = protonvpn.build_config(choice["region"], VPN_DIR, run=run)
             choice = {**choice, "kind": "wireguard", "text": text}
         endpoints = resolve(endpoints_for(choice))
     except VpnError:
@@ -386,9 +389,9 @@ def lookup_location(timeout=6, opener=urllib.request.urlopen):
 
 def status(with_location=True, run=subprocess.run):
     current = saved_choice()
-    if with_location and pia.have_login(VPN_DIR):
+    if with_location and protonvpn.have_login(VPN_DIR):
         try:
-            pia.regions()  # refresh PIA's list once a day
+            protonvpn.regions(VPN_DIR)  # refresh Proton's list once a day
         except VpnError:
             pass
     info = {
@@ -397,7 +400,7 @@ def status(with_location=True, run=subprocess.run):
         "connected": bool(current) and connection_active(run),
         "kill_switch": killswitch_active(run),
         "choices": [{"name": c["name"], "label": c["label"], "kind": c["kind"]} for c in list_choices()],
-        "pia_login": pia.have_login(VPN_DIR),
+        "proton_login": protonvpn.have_login(VPN_DIR),
         "location": None,
     }
     if with_location:
@@ -415,18 +418,31 @@ def describe_location(loc):
     return f"{place} (IP {loc.get('ip')}, {loc.get('org') or 'unknown network'})"
 
 
-def pia_login():
+def proton_login():
     import getpass
-    print("Your Private Internet Access login (the p1234567 username from PIA's welcome email).")
-    user = input("PIA username: ").strip()
-    password = getpass.getpass("PIA password: ")
+    print("Sign in with your Proton account (the same email/username and password as the Proton VPN app).")
+    print("Your password isn't stored: the Pi keeps a Proton sign-in session instead.")
+    user = input("Proton username or email: ").strip()
+    password = getpass.getpass("Proton password: ")
     if not user or not password:
         print("Nothing saved.")
         return 1
-    pia.get_token(user, password)        # checks the login before saving it
-    pia.save_login(VPN_DIR, user, password)
-    count = len(pia.regions(refresh=True))
-    print(f"Saved. {count} US locations are ready: sudo pi-streamer-vpn list, or the phone remote.")
+    info = protonvpn.login(VPN_DIR, user, password, lambda: input("2FA code from your authenticator app: "))
+    places = protonvpn.regions(VPN_DIR, refresh=True)
+    print(f"Signed in ({info.get('plan') or 'Proton VPN'}). {len(places)} US locations are ready:")
+    print("  " + ", ".join(p["label"] for p in places))
+    if info.get("max_tier", 0) < 2:
+        print("This is a free plan, which has only a few US servers. VPN Plus unlocks all of them.")
+    print("Pick one on the phone remote, or: sudo pi-streamer-vpn use <name>")
+    return 0
+
+
+def refresh_key():
+    """Daily: renew this Pi's Proton key registration and the server list."""
+    if not protonvpn.have_login(VPN_DIR):
+        return 0
+    protonvpn.register_key(VPN_DIR)
+    protonvpn.regions(VPN_DIR, refresh=True)
     return 0
 
 
@@ -440,34 +456,30 @@ def main(argv=None):
     s = sub.add_parser("status", help="show which VPN is on and where the Pi appears to be")
     s.add_argument("--json", action="store_true")
     sub.add_parser("restore", help="(used at boot) reconnect to the remembered choice")
-    sub.add_parser("pia-login", help="save your Private Internet Access login: every US state becomes a choice")
-    sub.add_parser("pia-logout", help="forget the saved PIA login")
-    sub.add_parser("pia-refresh", help="download PIA's latest server list now")
+    sub.add_parser("proton-login", help="sign in to Proton VPN: its US locations become choices")
+    sub.add_parser("proton-logout", help="sign this Pi out of Proton")
+    sub.add_parser("proton-refresh", help="renew this Pi's Proton key and server list now (runs daily)")
     args = p.parse_args(argv)
     cmd = args.cmd or "status"
 
-    if cmd in ("use", "off", "restore", "pia-login", "pia-logout", "pia-refresh") and os.geteuid() != 0:
+    if cmd in ("use", "off", "restore", "proton-login", "proton-logout", "proton-refresh") and os.geteuid() != 0:
         print("Please run with sudo: sudo pi-streamer-vpn " + " ".join(argv or sys.argv[1:]), file=sys.stderr)
         return 1
     try:
-        if cmd == "pia-login":
-            return pia_login()
-        if cmd == "pia-logout":
-            try:
-                os.remove(pia.login_path(VPN_DIR))
-            except FileNotFoundError:
-                pass
-            print("Forgot the PIA login.")
+        if cmd == "proton-login":
+            return proton_login()
+        if cmd == "proton-logout":
+            protonvpn.logout(VPN_DIR)
+            print("Signed out of Proton.")
             return 0
-        if cmd == "pia-refresh":
-            print(f"PIA has {len(pia.regions(refresh=True))} US locations.")
-            return 0
+        if cmd == "proton-refresh":
+            return refresh_key()
         if cmd == "list":
-            if pia.have_login(VPN_DIR):
-                pia.regions()  # refresh the list if it's a day old
+            if protonvpn.have_login(VPN_DIR):
+                protonvpn.regions(VPN_DIR)  # refresh the list if it's a day old
             choices = list_choices()
             if not choices:
-                print("No VPN locations yet. Run sudo pi-streamer-vpn pia-login (Private Internet Access),")
+                print("No VPN locations yet. Run sudo pi-streamer-vpn proton-login (Proton VPN),")
                 print(f"or put .conf / .ovpn files from another provider in {VPN_DIR}. See the README.")
                 return 1
             current = saved_choice()

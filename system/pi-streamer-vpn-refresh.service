@@ -1,0 +1,8 @@
+[Unit]
+Description=Pi Streamer: renew this Pi's Proton VPN key and server list
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/pi-streamer/system/vpn.py proton-refresh

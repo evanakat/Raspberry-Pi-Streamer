@@ -16,14 +16,17 @@ TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
 echo "==> Turning off the VPN"
 if [ -x /opt/pi-streamer/system/vpn.py ]; then
   /opt/pi-streamer/system/vpn.py off || true
+  if [ "${1:-}" = "--purge" ]; then /opt/pi-streamer/system/vpn.py proton-logout || true; fi
 fi
 nft delete table inet pi_streamer_vpn 2>/dev/null || true
-rm -f /var/lib/pi-streamer/vpn-current /var/lib/pi-streamer/pia-regions.json
+rm -f /var/lib/pi-streamer/vpn-current /var/lib/pi-streamer/proton-regions.json /var/lib/pi-streamer/pia-regions.json
 
 echo "==> Stopping services"
-systemctl disable --now pi-streamer-remote.service pi-streamer-cec.service pi-streamer-vpn.service 2>/dev/null || true
+systemctl disable --now pi-streamer-remote.service pi-streamer-cec.service pi-streamer-vpn.service \
+  pi-streamer-vpn-refresh.timer pi-streamer-vpn-refresh.service 2>/dev/null || true
 rm -f /etc/systemd/system/pi-streamer-remote.service /etc/systemd/system/pi-streamer-cec.service \
-  /etc/systemd/system/pi-streamer-vpn.service
+  /etc/systemd/system/pi-streamer-vpn.service /etc/systemd/system/pi-streamer-vpn-refresh.service \
+  /etc/systemd/system/pi-streamer-vpn-refresh.timer
 systemctl daemon-reload
 
 echo "==> Removing the kiosk from $TARGET_HOME/.bash_profile"
@@ -42,7 +45,7 @@ rm -rf "$TARGET_HOME/.config/pi-streamer-chromium"
 if [ "${1:-}" = "--purge" ]; then
   rm -rf /etc/pi-streamer
 else
-  echo "Kept /etc/pi-streamer (sites.json, remote.env, VPN login and configs; use --purge to remove them)"
+  echo "Kept /etc/pi-streamer (sites.json, remote.env, Proton sign-in and VPN configs; use --purge to remove them)"
 fi
 
 echo "==> Restoring normal boot"
