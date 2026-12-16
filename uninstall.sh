@@ -37,6 +37,7 @@ remove_old_vpn() {
 if [ -e /usr/local/bin/pi-streamer-vpn ] || [ -e /etc/pi-streamer/vpn ] || [ -e /etc/systemd/system/pi-streamer-vpn.service ]; then
   remove_old_vpn
 fi
+rm -rf /var/lib/pi-streamer/kiosk
 
 echo "==> Stopping services"
 systemctl disable --now pi-streamer-remote.service pi-streamer-cec.service 2>/dev/null || true
@@ -53,7 +54,7 @@ fi
 echo "==> Removing files"
 rm -rf /opt/pi-streamer
 rm -f /usr/local/bin/pi-streamer-reload /usr/local/bin/pi-streamer-doctor /usr/local/bin/pi-streamer-audio \
-  /usr/local/bin/pi-streamer-remote-debug
+  /usr/local/bin/pi-streamer-remote-debug /usr/local/bin/pi-streamer-link
 rm -f /etc/chromium/policies/managed/pi-streamer.json /etc/chromium-browser/policies/managed/pi-streamer.json
 rm -rf "$TARGET_HOME/.config/pi-streamer-chromium"
 if [ "${1:-}" = "--purge" ]; then
