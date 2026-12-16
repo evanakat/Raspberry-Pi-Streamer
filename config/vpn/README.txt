@@ -1,8 +1,9 @@
 Pi Streamer VPN folder.
 
-Private Internet Access (every US state, nothing to download):
+Proton VPN (no files to download):
 
-  sudo pi-streamer-vpn pia-login      saves your login here as pia-login.txt
+  sudo pi-streamer-vpn proton-login   signs in; keeps proton-session.json and
+                                      this Pi's key (proton-key.pem) here
   sudo pi-streamer-vpn list
   sudo pi-streamer-vpn use texas
   sudo pi-streamer-vpn off

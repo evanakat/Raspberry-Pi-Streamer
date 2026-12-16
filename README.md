@@ -3,7 +3,7 @@
 Turns a Raspberry Pi 4 into a sports box for your TV. It boots straight into
 [ESPN Watch](https://www.espn.com/watch/) full screen, and you scroll and pick
 a game with your TV remote over HDMI-CEC, a phone remote page served by the
-Pi, or a cheap USB air-mouse remote. With a Private Internet Access subscription, it can also
+Pi, or a cheap USB air-mouse remote. With a Proton VPN subscription, it can also
 [appear to be in another US state](#appearing-in-another-us-state-vpn).
 
 ## Signing in to ESPN (once)
@@ -172,39 +172,47 @@ ESPN and other sites decide what you can watch (regional networks, local
 blackouts) from where your internet connection appears to be. Pi Streamer can
 send all of the Pi's traffic through a VPN server in another state.
 
-It is built around **[Private Internet Access](https://www.privateinternetaccess.com)
-(PIA)**, which has [a server in every US state](https://www.privateinternetaccess.com/blog/50-servers-50-states/).
-You give the Pi your PIA login once and it sets up each state itself: no
-config files to download.
+It is built around **[Proton VPN](https://protonvpn.com)**. You sign in once
+and the Pi sets up each US location itself: no config files to download.
 
 Before you rely on it:
 
-- **It needs a paid PIA subscription** (or another paid VPN; see below).
+- **You need a paid Proton VPN Plus plan** for most US locations. Proton has
+  US servers in [about 22 cities](https://protonvpn.com/vpn-servers), so not
+  every state is on the list. The free plan only has a few US servers.
 - **Streaming sites look for VPNs.** ESPN and others block many known VPN
   addresses, and may also check your TV provider's home ZIP code. A state that
   works today may stop working; picking it again gets a different server.
-- Many of PIA's state servers are "virtual locations": the server sits
-  elsewhere but its address is registered in that state, which is what
-  websites check.
 - Using a VPN to get around blackouts can break a streaming service's terms of
   use, so check yours.
 
-### 1. Save your PIA login (once)
+### 1. Sign in to Proton (once)
 
 Over SSH on the Pi:
 
 ```sh
-sudo pi-streamer-vpn pia-login
+sudo pi-streamer-vpn proton-login
 ```
 
-Use the `p1234567` username from PIA's welcome email and your PIA password.
-The Pi checks the login with PIA, saves it in
-`/etc/pi-streamer/vpn/pia-login.txt` (readable only by root), and downloads
-PIA's list of US locations.
+Use your Proton account username (or email) and password, and your 2FA code
+if you have 2FA turned on. The Pi does not keep your password: it keeps
+Proton's sign-in session in `/etc/pi-streamer/vpn/proton-session.json`
+(readable only by root), downloads Proton's list of US servers, and lists the
+locations you can pick.
+
+If it says Proton wants a CAPTCHA, sign in once at
+[account.protonvpn.com](https://account.protonvpn.com) in a browser on the same
+Wi-Fi, wait a few minutes, and try again.
+
+If it says "This version of the app is no longer supported", Proton has retired
+the app version the Pi reports. Update the streamer (`git pull && sudo ./install.sh`),
+or set `PROTON_APP_VERSION` in `/etc/pi-streamer/vpn.env` to the version of
+Proton's newest Linux app core (the `version:` line of
+[versions.yml](https://github.com/ProtonVPN/python-proton-vpn-api-core/blob/stable/versions.yml)).
 
 ### 2. Pick a state
 
-On the **phone remote**, scroll to *Location (VPN)*, pick a state and tap
+On the **phone remote**, scroll to *Location (VPN)*, pick a location and tap
 *Connect*. It shows where websites now think the TV is, and reloads the page
 so ESPN sees the new location. *VPN off (home)* goes back to your normal
 connection.
@@ -218,11 +226,20 @@ pi-streamer-vpn status             # which VPN is on and where the Pi appears to
 sudo pi-streamer-vpn off           # back to your home connection
 ```
 
-Each time you connect, the Pi logs in to PIA, picks a server in that state and
-makes a fresh WireGuard key for it, the same way
-[PIA's own Linux scripts](https://github.com/pia-foss/manual-connections) do.
-The list of locations refreshes itself once a day (`sudo pi-streamer-vpn pia-refresh`
-does it now).
+### How the Proton part works
+
+Proton's own Linux app isn't supported on a Raspberry Pi or without a
+desktop, so Pi Streamer does what that app does itself. It uses Proton's
+open-source sign-in library
+([python-proton-core](https://github.com/ProtonVPN/python-proton-core)), which
+`install.sh` puts in `/opt/pi-streamer/proton-venv`. The Pi makes one key of
+its own (`/etc/pi-streamer/vpn/proton-key.pem`) and registers it with Proton
+for a week at a time. A daily timer (`pi-streamer-vpn-refresh.timer`) and
+every connect renew it. Each time you pick a location, the Pi chooses one of
+the least busy Proton servers there and connects to it with WireGuard. The
+list of locations refreshes itself once a day (`sudo pi-streamer-vpn
+proton-refresh` does it now). `sudo pi-streamer-vpn proton-logout` signs the
+Pi out.
 
 ### Using another VPN provider instead
 
@@ -231,8 +248,8 @@ works too, but you download one file per location yourself. Name each after
 the place (`texas.conf`, `new-york.ovpn`) and put them in
 `/etc/pi-streamer/vpn/` (`sudo chmod 600` them). For OpenVPN, also create
 `/etc/pi-streamer/vpn/openvpn-auth.txt` with your VPN username on line 1 and
-password on line 2. They then show up in the same list; a file wins over a PIA
-state with the same name.
+password on line 2. They then show up in the same list; a file wins over a Proton
+location with the same name.
 
 ### How it behaves
 
@@ -265,7 +282,7 @@ state with the same name.
 | Phone remote | `system/webremote.py`, `system/web-remote.html` | The remote page on port 8080 |
 | Remote settings | `config/remote.env` | Copied to `/etc/pi-streamer/remote.env`; phone remote port, CEC options |
 | Sound | `system/audio.py` | Sends sound to the TV's HDMI port through PipeWire (`pi-streamer-audio`) |
-| VPN | `system/vpn.py`, `system/pia.py`, `system/pi-streamer-vpn.service` | Builds PIA configs per state (or uses files in `/etc/pi-streamer/vpn`), connects with NetworkManager, runs the kill switch with nftables (`pi-streamer-vpn`) |
+| VPN | `system/vpn.py`, `system/protonvpn.py`, `system/pi-streamer-vpn*.service` | Builds Proton VPN configs per location (or uses files in `/etc/pi-streamer/vpn`), connects with NetworkManager, runs the kill switch with nftables (`pi-streamer-vpn`) |
 
 SSH logins are not affected by the kiosk; it only runs on the physical console.
 
@@ -288,6 +305,7 @@ SSH logins are not affected by the kiosk; it only runs on the physical console.
 - **ESPN still shows my home area:** check `pi-streamer-vpn status`. If it shows
   the right state, ESPN has likely flagged that VPN server or is going by your
   TV provider's ZIP code; pick the state again for a different server.
-- **PIA login rejected:** use the `p1234567` username, not your email, and run
-  `sudo pi-streamer-vpn pia-login` again.
+- **Proton sign-in fails or says the Pi was signed out:** run
+  `sudo pi-streamer-vpn proton-login` again. For a CAPTCHA, see
+  [step 1](#1-sign-in-to-proton-once).
 - **Get a normal console:** press Ctrl+Alt+F2 on a USB keyboard.
