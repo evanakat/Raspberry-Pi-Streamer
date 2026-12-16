@@ -210,6 +210,24 @@ class LoginTest(unittest.TestCase):
             protonvpn.login(self.d, "evan", "right", lambda: "", library=LIB)
         self.assertIn("CAPTCHA", str(ctx.exception))
 
+    def test_old_app_version_is_explained(self):
+        FakeSession.raise_on_auth = FakeExc.ProtonAPIError(
+            "This version of the app is no longer supported, please update to continue using the app")
+        with self.assertRaises(protonvpn.ProtonError) as ctx:
+            protonvpn.login(self.d, "evan", "right", lambda: "", library=LIB)
+        self.assertIn("PROTON_APP_VERSION", str(ctx.exception))
+
+    def test_app_identity_matches_proton_linux_app(self):
+        appversion, agent = protonvpn.app_identity(os.path.join(self.d, "missing.env"))
+        self.assertRegex(appversion, r"^linux-vpn-gui@7\.0\.0(\+[A-Za-z0-9-]+)?$")
+        self.assertTrue(agent.startswith("ProtonVPN/7.0.0 "))
+        env = os.path.join(self.d, "vpn.env")
+        with open(env, "w") as f:
+            f.write("KILL_SWITCH=on\nPROTON_APP_VERSION=\"7.1.2\"\n")
+        self.assertTrue(protonvpn.app_identity(env)[0].startswith("linux-vpn-gui@7.1.2"))
+        protonvpn.login(self.d, "evan", "right", lambda: "", library=LIB)
+        self.assertTrue(protonvpn.load_session(self.d, LIB).appversion.startswith("linux-vpn-gui@"))
+
     def test_not_signed_in(self):
         with self.assertRaises(protonvpn.ProtonError):
             protonvpn.load_session(self.d, LIB)

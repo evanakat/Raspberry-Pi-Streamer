@@ -182,6 +182,12 @@ If it says Proton wants a CAPTCHA, sign in once at
 [account.protonvpn.com](https://account.protonvpn.com) in a browser on the same
 Wi-Fi, wait a few minutes, and try again.
 
+If it says "This version of the app is no longer supported", Proton has retired
+the app version the Pi reports. Update the streamer (`git pull && sudo ./install.sh`),
+or set `PROTON_APP_VERSION` in `/etc/pi-streamer/vpn.env` to the version of
+Proton's newest Linux app core (the `version:` line of
+[versions.yml](https://github.com/ProtonVPN/python-proton-vpn-api-core/blob/stable/versions.yml)).
+
 ### 2. Pick a state
 
 On the **phone remote**, scroll to *Location (VPN)*, pick a location and tap

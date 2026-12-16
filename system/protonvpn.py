@@ -18,6 +18,7 @@ import glob
 import hashlib
 import json
 import os
+import platform
 import random
 import re
 import sys
@@ -31,9 +32,33 @@ KEY_FILE_NAME = "proton-key.pem"
 CACHE_FILE = os.environ.get("PI_STREAMER_PROTON_CACHE", "/var/lib/pi-streamer/proton-regions.json")
 CACHE_MAX_AGE = 24 * 3600
 CERT_MINUTES = 7 * 24 * 60
-# Identify like Proton's own Linux CLI, which this follows.
-APP_VERSION = "linux-vpn-cli@1.2.0"
-USER_AGENT = "ProtonVPN/1.2.0 (Linux; raspbian/pi-streamer)"
+# Identify like Proton's own Linux app: python-proton-vpn-api-core sends
+# "linux-vpn-gui@<its version>+<cpu arch>". Proton refuses versions it has
+# retired ("This version of the app is no longer supported"), so the version
+# can be changed in /etc/pi-streamer/vpn.env without a code change, e.g.
+#   PROTON_APP_VERSION=7.0.0
+DEFAULT_APP_VERSION = "7.0.0"
+SETTINGS_FILE = os.environ.get("PI_STREAMER_VPN_SETTINGS", "/etc/pi-streamer/vpn.env")
+
+
+def app_identity(settings_file=None):
+    """The (appversion, user agent) pair sent to Proton."""
+    version = os.environ.get("PROTON_APP_VERSION", "").strip()
+    if not version:
+        try:
+            with open(settings_file or SETTINGS_FILE, encoding="utf-8") as f:
+                for line in f:
+                    key, _, value = line.strip().partition("=")
+                    if key.strip() == "PROTON_APP_VERSION":
+                        version = value.strip().strip('"').strip("'")
+        except OSError:
+            pass
+    version = version or DEFAULT_APP_VERSION
+    arch = re.sub(r"[^a-zA-Z0-9-]", "", platform.machine().replace("_", "-"))
+    appversion = "linux-vpn-gui@" + version + ("+" + arch if arch else "")
+    return appversion, "ProtonVPN/%s (Linux; debian/12)" % version
+
+
 LOGICALS = "/vpn/v1/logicals?SecureCoreFilter=all&WithState=true"
 SECURE_CORE, TOR = 1, 2
 WG_PORT = 51820
@@ -72,12 +97,22 @@ def _friendly(err, exc):
         return ProtonError("Proton signed the Pi out: run sudo pi-streamer-vpn proton-login again")
     if isinstance(err, exc.ProtonAPINotReachable):
         return ProtonError(f"couldn't reach Proton (is the internet working?): {err}")
+    if isinstance(err, exc.ProtonAPIError) and "no longer supported" in str(
+            getattr(err, "error", None) or err):
+        return ProtonError("Proton says this app version is too old. Run git pull and "
+                           "sudo ./install.sh to update, or set a newer PROTON_APP_VERSION "
+                           "in /etc/pi-streamer/vpn.env")
     if isinstance(err, exc.ProtonAPIError):
         return ProtonError(f"Proton said: {getattr(err, 'error', None) or err}")
     return ProtonError(f"Proton: {err}")
 
 
 # ---------- session ----------
+
+def _new_session(Session):
+    appversion, user_agent = app_identity()
+    return Session(appversion=appversion, user_agent=user_agent)
+
 
 def session_path(vpn_dir):
     return os.path.join(vpn_dir, SESSION_FILE_NAME)
@@ -108,7 +143,7 @@ def load_session(vpn_dir, library=None):
             state = json.load(f)
     except (OSError, ValueError):
         raise ProtonError("not signed in to Proton: run sudo pi-streamer-vpn proton-login")
-    session = Session(appversion=APP_VERSION, user_agent=USER_AGENT)
+    session = _new_session(Session)
     session.__setstate__(state)
     return session
 
@@ -116,7 +151,7 @@ def load_session(vpn_dir, library=None):
 def login(vpn_dir, username, password, ask_2fa, library=None):
     """Sign in and keep the session. ask_2fa() is called for a 2FA code if the account has 2FA."""
     Session, exc = library or _load_library()
-    session = Session(appversion=APP_VERSION, user_agent=USER_AGENT)
+    session = _new_session(Session)
     try:
         if not session.authenticate(username, password):
             raise ProtonError("Proton didn't accept that username and password")
