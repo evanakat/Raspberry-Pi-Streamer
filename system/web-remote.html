@@ -47,6 +47,13 @@
       border: 1px solid #263545; border-radius: 12px; padding: 12px; min-width: 0; }
     #vpnpick button { padding: 0 18px; background: #2a5d9f; }
     #vpnpick :disabled, #vpnoff:disabled { opacity: .5; }
+    #linkform { display: grid; gap: 8px; margin-bottom: 10px; }
+    #linkform .go { background: #2a5d9f; }
+    #saved { list-style: none; padding: 0; margin: 0 0 10px; }
+    #saved li { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px; }
+    #saved li button { min-height: 48px; text-align: left; padding: 0 14px; overflow: hidden;
+      text-overflow: ellipsis; white-space: nowrap; }
+    #saved li button.x { text-align: center; padding: 0 16px; background: #2a1f24; color: #ff9a9a; }
     small { color: #6f8297; font-size: 13px; display: block; margin-top: 6px; }
   </style>
 </head>
@@ -71,6 +78,18 @@
     <button data-scroll="-3" data-repeat>&#8679; Scroll up</button>
     <button data-scroll="3" data-repeat>&#8681; Scroll down</button>
   </div>
+
+  <h2>Links</h2>
+  <form id="linkform" autocomplete="off">
+    <input id="linkurl" type="text" inputmode="url" placeholder="Paste a link (https://...)" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input id="linkname" type="text" placeholder="Name for the menu (optional)" maxlength="60">
+    <div class="row r2" style="margin:0">
+      <button type="submit" class="go">Open on TV</button>
+      <button type="button" id="linksave">Save &amp; open</button>
+    </div>
+  </form>
+  <ul id="saved"></ul>
+  <small>Links open full screen. Press Home to get back to the menu. Saved links become tiles in the menu.</small>
 
   <h2>Touchpad</h2>
   <div class="touch">
@@ -208,6 +227,50 @@
         setStatus(j.skipped ? `Typed (skipped ${j.skipped} character(s) it can't type)` : "Typed");
       }).catch(() => {});
     });
+
+    // Links: open any web address full screen, and keep favourites in the menu.
+    const linkUrl = document.getElementById("linkurl");
+    const linkName = document.getElementById("linkname");
+    const saved = document.getElementById("saved");
+    function showLinks(list) {
+      saved.innerHTML = "";
+      list.forEach(site => {
+        const li = document.createElement("li");
+        const open = document.createElement("button");
+        open.textContent = "\u25B6 " + site.name;
+        open.title = site.url;
+        open.addEventListener("click", () => {
+          buzz();
+          send({ link: { url: site.url } }).then(() => setStatus("Opening " + site.name)).catch(() => {});
+        });
+        const del = document.createElement("button");
+        del.className = "x";
+        del.textContent = "Remove";
+        del.setAttribute("aria-label", "Remove " + site.name);
+        del.addEventListener("click", () => {
+          if (!confirm(`Remove "${site.name}" from the menu?`)) return;
+          send({ forget: site.name }).then(j => { showLinks(j.links); setStatus("Removed"); })
+            .catch(err => setStatus(err.message, true));
+        });
+        li.append(open, del);
+        saved.appendChild(li);
+      });
+    }
+    function sendLink(save) {
+      const url = linkUrl.value.trim();
+      if (!url) { linkUrl.focus(); return; }
+      buzz();
+      const cmd = { url: url, save: save };
+      if (save && linkName.value.trim()) cmd.name = linkName.value.trim();
+      send({ link: cmd }).then(j => {
+        linkUrl.value = ""; linkName.value = "";
+        if (j.links) showLinks(j.links);
+        setStatus(save ? `Saved "${j.name}" and opening it` : "Opening on the TV");
+      }).catch(err => setStatus(err.message, true));
+    }
+    document.getElementById("linkform").addEventListener("submit", ev => { ev.preventDefault(); sendLink(false); });
+    document.getElementById("linksave").addEventListener("click", () => sendLink(true));
+    fetch("/links").then(r => r.json()).then(j => showLinks(j.links || [])).catch(() => {});
 
     // VPN: pick which US state websites think the TV is in.
     const vpnState = document.getElementById("vpnstate");

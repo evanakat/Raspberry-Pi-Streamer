@@ -18,6 +18,7 @@ if [ -x /opt/pi-streamer/system/vpn.py ]; then
   /opt/pi-streamer/system/vpn.py off || true
 fi
 nft delete table inet pi_streamer_vpn 2>/dev/null || true
+rm -rf /var/lib/pi-streamer/kiosk
 rm -f /var/lib/pi-streamer/vpn-current /var/lib/pi-streamer/pia-regions.json
 
 echo "==> Stopping services"
@@ -36,7 +37,7 @@ fi
 echo "==> Removing files"
 rm -rf /opt/pi-streamer
 rm -f /usr/local/bin/pi-streamer-reload /usr/local/bin/pi-streamer-doctor /usr/local/bin/pi-streamer-audio \
-  /usr/local/bin/pi-streamer-remote-debug /usr/local/bin/pi-streamer-vpn
+  /usr/local/bin/pi-streamer-remote-debug /usr/local/bin/pi-streamer-vpn /usr/local/bin/pi-streamer-link
 rm -f /etc/chromium/policies/managed/pi-streamer.json /etc/chromium-browser/policies/managed/pi-streamer.json
 rm -rf "$TARGET_HOME/.config/pi-streamer-chromium"
 if [ "${1:-}" = "--purge" ]; then
