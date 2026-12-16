@@ -10,11 +10,9 @@ X-Pi-Remote header, which other websites can't add without the Pi's say-so.
 import ipaddress
 import json
 import os
-import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import links
-import vpn
 from vinput import GO_HOME
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web-remote.html")
@@ -55,7 +53,6 @@ def parse_command(obj):
     {"click": "left"}         -> ("click", "left")
     {"scroll": n}             -> ("scroll", n)        wheel clicks, +down, clamped to +-15
     {"text": "hello"}         -> ("text", "hello")    up to 200 characters
-    {"vpn": "texas"}          -> ("vpn", "texas")     a config name, or "off"
     {"link": {"url": u, "save": true, "name": n}}
                               -> ("link", {...})      open a link on the TV; save it as a menu tile if asked
     {"forget": "name"}        -> ("forget", "name")   take a saved link out of the menu
@@ -82,10 +79,6 @@ def parse_command(obj):
     if kind == "text":
         if not isinstance(arg, str) or len(arg) > MAX_TEXT:
             raise ValueError(f"text must be at most {MAX_TEXT} characters")
-        return kind, arg
-    if kind == "vpn":
-        if not isinstance(arg, str) or not (arg == "off" or vpn.NAME_RE.match(arg)):
-            raise ValueError("vpn needs a location name or off")
         return kind, arg
     if kind == "link":
         if not isinstance(arg, dict) or not set(arg) <= {"url", "name", "save", "open"}:
@@ -119,8 +112,6 @@ def run_command(out, kind, arg):
         out.scroll(arg)
     elif kind == "text":
         return {"skipped": out.type_text(arg)}
-    elif kind == "vpn":
-        return switch_vpn(out, arg)
     elif kind == "link":
         return use_link(arg)
     elif kind == "forget":
@@ -139,28 +130,6 @@ def use_link(arg, links_mod=links):
     if arg["open"]:
         result["opened"] = links_mod.open_link(arg["url"])
     return result
-
-
-VPN_LOCK = threading.Lock()
-
-
-def switch_vpn(out, name, vpn_mod=vpn):
-    """Turn the VPN on (named location) or off, then reload the page so the
-    site sees the new location."""
-    if not VPN_LOCK.acquire(blocking=False):
-        raise vpn_mod.VpnError("already switching the VPN; wait a moment")
-    try:
-        if name == "off":
-            vpn_mod.off()
-        else:
-            vpn_mod.use(name)
-    finally:
-        VPN_LOCK.release()
-    try:
-        out.do(BUTTONS["reload"])
-    except OSError:
-        pass
-    return {"vpn": vpn_mod.status(with_location=True)}
 
 
 def is_local(address):
@@ -206,8 +175,6 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(200, {"ok": True})
         elif self.path == "/links":
             self._reply(200, {"links": links.list_links()})
-        elif self.path == "/vpn":
-            self._reply(200, vpn.status(with_location=True))
         else:
             self._reply(404, {"error": "not found"})
 
@@ -230,9 +197,6 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             result = run_command(self.out, kind, arg)
-        except vpn.VpnError as err:
-            self._reply(500, {"error": f"VPN: {err}"})
-            return
         except links.LinkError as err:
             self._reply(400, {"error": str(err)})
             return

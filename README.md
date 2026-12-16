@@ -3,8 +3,7 @@
 Turns a Raspberry Pi 4 into a sports box for your TV. It boots straight into
 [ESPN Watch](https://www.espn.com/watch/) full screen, and you scroll and pick
 a game with your TV remote over HDMI-CEC, a phone remote page served by the
-Pi, or a cheap USB air-mouse remote. With a Private Internet Access subscription, it can also
-[appear to be in another US state](#appearing-in-another-us-state-vpn).
+Pi, or a cheap USB air-mouse remote.
 
 ## Signing in to ESPN (once)
 
@@ -166,89 +165,6 @@ After editing, run `sudo pi-streamer-reload`. If you make a typo, the menu
 still loads and tells you which entry was skipped. Re-running `install.sh`
 never overwrites your edited list.
 
-## Appearing in another US state (VPN)
-
-ESPN and other sites decide what you can watch (regional networks, local
-blackouts) from where your internet connection appears to be. Pi Streamer can
-send all of the Pi's traffic through a VPN server in another state.
-
-It is built around **[Private Internet Access](https://www.privateinternetaccess.com)
-(PIA)**, which has [a server in every US state](https://www.privateinternetaccess.com/blog/50-servers-50-states/).
-You give the Pi your PIA login once and it sets up each state itself: no
-config files to download.
-
-Before you rely on it:
-
-- **It needs a paid PIA subscription** (or another paid VPN; see below).
-- **Streaming sites look for VPNs.** ESPN and others block many known VPN
-  addresses, and may also check your TV provider's home ZIP code. A state that
-  works today may stop working; picking it again gets a different server.
-- Many of PIA's state servers are "virtual locations": the server sits
-  elsewhere but its address is registered in that state, which is what
-  websites check.
-- Using a VPN to get around blackouts can break a streaming service's terms of
-  use, so check yours.
-
-### 1. Save your PIA login (once)
-
-Over SSH on the Pi:
-
-```sh
-sudo pi-streamer-vpn pia-login
-```
-
-Use the `p1234567` username from PIA's welcome email and your PIA password.
-The Pi checks the login with PIA, saves it in
-`/etc/pi-streamer/vpn/pia-login.txt` (readable only by root), and downloads
-PIA's list of US locations.
-
-### 2. Pick a state
-
-On the **phone remote**, scroll to *Location (VPN)*, pick a state and tap
-*Connect*. It shows where websites now think the TV is, and reloads the page
-so ESPN sees the new location. *VPN off (home)* goes back to your normal
-connection.
-
-Or over SSH:
-
-```sh
-sudo pi-streamer-vpn list          # every location you can pick
-sudo pi-streamer-vpn use texas     # connect; remembered across reboots
-pi-streamer-vpn status             # which VPN is on and where the Pi appears to be
-sudo pi-streamer-vpn off           # back to your home connection
-```
-
-Each time you connect, the Pi logs in to PIA, picks a server in that state and
-makes a fresh WireGuard key for it, the same way
-[PIA's own Linux scripts](https://github.com/pia-foss/manual-connections) do.
-The list of locations refreshes itself once a day (`sudo pi-streamer-vpn pia-refresh`
-does it now).
-
-### Using another VPN provider instead
-
-Any provider that gives out WireGuard (`.conf`) or OpenVPN (`.ovpn`) files
-works too, but you download one file per location yourself. Name each after
-the place (`texas.conf`, `new-york.ovpn`) and put them in
-`/etc/pi-streamer/vpn/` (`sudo chmod 600` them). For OpenVPN, also create
-`/etc/pi-streamer/vpn/openvpn-auth.txt` with your VPN username on line 1 and
-password on line 2. They then show up in the same list; a file wins over a PIA
-state with the same name.
-
-### How it behaves
-
-- The choice is remembered and reconnected at every boot
-  (`pi-streamer-vpn.service`). If it can't connect, the Pi uses your home
-  connection and `pi-streamer-doctor` says so.
-- **Kill switch:** while a VPN is on, a firewall rule blocks internet traffic
-  that doesn't go through it, so a dropped VPN can't quietly show your real
-  location. Devices on your home network (the phone remote, SSH) always keep
-  working, so you can always turn it off. To fall back to your home connection
-  instead, set `KILL_SWITCH=off` in `/etc/pi-streamer/vpn.env`.
-- Chromium is set to refuse location requests from websites, so pages only
-  see the VPN's location.
-- *Where am I?* and `pi-streamer-vpn status` ask [ipinfo.io](https://ipinfo.io)
-  for the location of the Pi's public address.
-
 ## How it works
 
 | Piece | File | What it does |
@@ -265,7 +181,6 @@ state with the same name.
 | Phone remote | `system/webremote.py`, `system/web-remote.html` | The remote page on port 8080 |
 | Remote settings | `config/remote.env` | Copied to `/etc/pi-streamer/remote.env`; phone remote port, CEC options |
 | Sound | `system/audio.py` | Sends sound to the TV's HDMI port through PipeWire (`pi-streamer-audio`) |
-| VPN | `system/vpn.py`, `system/pia.py`, `system/pi-streamer-vpn.service` | Builds PIA configs per state (or uses files in `/etc/pi-streamer/vpn`), connects with NetworkManager, runs the kill switch with nftables (`pi-streamer-vpn`) |
 
 SSH logins are not affected by the kiosk; it only runs on the physical console.
 
@@ -281,13 +196,4 @@ SSH logins are not affected by the kiosk; it only runs on the physical console.
   Also check the TV isn't muted and the ESPN player's speaker icon is on.
 - **TV remote does nothing:** see [TV remote (HDMI-CEC)](#tv-remote-hdmi-cec); `sudo pi-streamer-remote-debug`
   collects everything into `~/pi-streamer-remote-debug.txt`. Meanwhile use the phone remote.
-- **No internet with the VPN on:** the VPN dropped and the kill switch is
-  blocking traffic. Run `sudo pi-streamer-vpn use <name>` to reconnect, try
-  another location, or `sudo pi-streamer-vpn off`. The phone remote keeps
-  working, so you can also tap *VPN off (home)*.
-- **ESPN still shows my home area:** check `pi-streamer-vpn status`. If it shows
-  the right state, ESPN has likely flagged that VPN server or is going by your
-  TV provider's ZIP code; pick the state again for a different server.
-- **PIA login rejected:** use the `p1234567` username, not your email, and run
-  `sudo pi-streamer-vpn pia-login` again.
 - **Get a normal console:** press Ctrl+Alt+F2 on a USB keyboard.
