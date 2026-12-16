@@ -80,7 +80,7 @@ cp -r "$SRC_DIR/system" "$SRC_DIR/menu" "$APP_DIR/"
 rm -rf "$APP_DIR/system/__pycache__"
 chmod +x "$APP_DIR"/system/*.sh "$APP_DIR"/system/*.py "$APP_DIR"/system/pi-streamer-reload \
   "$APP_DIR"/system/pi-streamer-doctor "$APP_DIR"/system/pi-streamer-remote-debug "$APP_DIR"/system/links.py \
-  "$APP_DIR"/system/adblock.py
+  "$APP_DIR"/system/adblock.py "$APP_DIR"/system/closewin.py
 mkdir -p "$APP_DIR/menu/generated"
 chown "$TARGET_USER:$TARGET_USER" "$APP_DIR/menu/generated"
 ln -sf "$APP_DIR/system/pi-streamer-reload" /usr/local/bin/pi-streamer-reload
@@ -89,6 +89,7 @@ ln -sf "$APP_DIR/system/audio.py" /usr/local/bin/pi-streamer-audio
 ln -sf "$APP_DIR/system/pi-streamer-remote-debug" /usr/local/bin/pi-streamer-remote-debug
 ln -sf "$APP_DIR/system/links.py" /usr/local/bin/pi-streamer-link
 ln -sf "$APP_DIR/system/adblock.py" /usr/local/bin/pi-streamer-adblock
+ln -sf "$APP_DIR/system/closewin.py" /usr/local/bin/pi-streamer-close
 # Where a link waits for the kiosk to open it (the kiosk runs as $TARGET_USER).
 install -d -m 755 /var/lib/pi-streamer
 install -d -m 755 -o "$TARGET_USER" -g "$TARGET_USER" /var/lib/pi-streamer/kiosk

@@ -45,7 +45,7 @@
     #saved li, #adallow li { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px; }
     #saved li button, #adallow li button { min-height: 48px; text-align: left; padding: 0 14px; overflow: hidden;
       text-overflow: ellipsis; white-space: nowrap; }
-    #saved li button.x, #adallow li button.x { text-align: center; padding: 0 16px; background: #2a1f24; color: #ff9a9a; }
+    button.x, #saved li button.x, #adallow li button.x { text-align: center; padding: 0 16px; background: #2a1f24; color: #ff9a9a; }
     small { color: #6f8297; font-size: 13px; display: block; margin-top: 6px; }
   </style>
 </head>
@@ -56,6 +56,10 @@
     <button data-b="back">&#8617; Back</button>
     <button data-b="home" class="home">&#8962; Home</button>
     <button data-b="playpause">&#9199; Play</button>
+  </div>
+  <div class="row r2">
+    <button data-b="close" class="x">&#10005; Close pop-up</button>
+    <button data-b="esc">Esc</button>
   </div>
 
   <div class="pad">

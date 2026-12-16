@@ -38,6 +38,7 @@ BUTTONS = {
     "pageup": ["KEY_PAGEUP"],
     "pagedown": ["KEY_PAGEDOWN"],
     "reload": ["KEY_F5"],
+    "close": ["KEY_LEFTCTRL", "KEY_W"],  # close the pop-up window or tab in front (the stream behind stays)
     "fullscreen": ["KEY_F"],  # most web video players, ESPN's included, toggle full screen on F
 }
 

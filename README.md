@@ -171,7 +171,12 @@ sudo pi-streamer-adblock off                 # or on
 sudo pi-streamer-adblock level complete      # basic, optimal (default) or complete
 ```
 
-Each change restarts the browser to the menu. Settings live in
+**Stuck pop-up?** Tap *Close pop-up* on the phone remote (it presses Ctrl+W, so
+the stream behind it stays open), or run `pi-streamer-close` over SSH.
+`pi-streamer-close --all` restarts the browser back to the menu, like *Home*.
+Chromium's own pop-up blocker is also switched on.
+
+Each ad blocker change restarts the browser to the menu. Settings live in
 `/etc/pi-streamer/adblock.json`, which re-running `install.sh` keeps.
 Ads stitched into the video stream itself (common on live TV and ESPN) can't be
 removed by any browser ad blocker.
@@ -200,6 +205,7 @@ never overwrites your edited list.
 | 1080p | `install.sh` | Adds `video=HDMI-A-1:1920x1080M@60` to `cmdline.txt` |
 | TV control | `system/cec-setup.sh` | Registers as a CEC playback device, wakes the TV and switches its input |
 | Site list | `config/sites.json`, `system/build_sites.py` | Default list, and the script that checks it and feeds it to the menu |
+| Close pop-up | `system/closewin.py` | `pi-streamer-close`: closes the window in front (Ctrl+W) through the remote service |
 | Ad blocker | `system/adblock.py`, `config/adblock.json` | `pi-streamer-adblock`: installs uBlock Origin Lite through a Chromium policy and sets it up |
 | Links | `system/links.py` | `pi-streamer-link`: open any link on the TV, save or remove menu tiles |
 | Menu | `menu/index.html` | The page the kiosk shows |

@@ -54,7 +54,8 @@ fi
 echo "==> Removing files"
 rm -rf /opt/pi-streamer
 rm -f /usr/local/bin/pi-streamer-reload /usr/local/bin/pi-streamer-doctor /usr/local/bin/pi-streamer-audio \
-  /usr/local/bin/pi-streamer-remote-debug /usr/local/bin/pi-streamer-link /usr/local/bin/pi-streamer-adblock
+  /usr/local/bin/pi-streamer-remote-debug /usr/local/bin/pi-streamer-link /usr/local/bin/pi-streamer-adblock \
+  /usr/local/bin/pi-streamer-close
 rm -f /etc/chromium/policies/managed/pi-streamer.json /etc/chromium-browser/policies/managed/pi-streamer.json \
   /etc/chromium/policies/managed/pi-streamer-adblock.json /etc/chromium-browser/policies/managed/pi-streamer-adblock.json
 rm -rf "$TARGET_HOME/.config/pi-streamer-chromium"

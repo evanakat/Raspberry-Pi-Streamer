@@ -114,3 +114,41 @@ class PhoneRemoteTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClosePopupTest(unittest.TestCase):
+    def test_close_button_is_ctrl_w(self):
+        self.assertEqual(webremote.BUTTONS["close"], ["KEY_LEFTCTRL", "KEY_W"])
+        self.assertEqual(webremote.parse_command({"button": "close"}), ("button", "close"))
+
+    def test_cli_presses_close_through_remote(self):
+        import threading
+        from http.server import ThreadingHTTPServer
+        import closewin
+
+        pressed = []
+
+        class Out:
+            def do(self, action):
+                pressed.append(action)
+
+        handler = type("H", (webremote.Handler,), {"out": Out()})
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.assertEqual(closewin.press("close", port=server.server_address[1]), {"ok": True})
+        self.assertEqual(pressed, [["KEY_LEFTCTRL", "KEY_W"]])
+
+    def test_port_from_env_file(self):
+        import closewin
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as f:
+            f.write("WEB_REMOTE=on\nWEB_REMOTE_PORT=9090\n")
+        self.addCleanup(os.unlink, f.name)
+        old = os.environ.pop("WEB_REMOTE_PORT", None)
+        try:
+            self.assertEqual(closewin.remote_port(f.name), 9090)
+            self.assertEqual(closewin.remote_port("/nonexistent"), 8080)
+        finally:
+            if old is not None:
+                os.environ["WEB_REMOTE_PORT"] = old
