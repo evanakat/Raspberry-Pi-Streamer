@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import adblock
 import links
+import popups
 from vinput import GO_HOME
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web-remote.html")
@@ -38,7 +39,7 @@ BUTTONS = {
     "pageup": ["KEY_PAGEUP"],
     "pagedown": ["KEY_PAGEDOWN"],
     "reload": ["KEY_F5"],
-    "close": ["KEY_LEFTCTRL", "KEY_W"],  # close the pop-up window or tab in front (the stream behind stays)
+    "close": ["KEY_LEFTCTRL", "KEY_W"],  # fallback only: run_command closes pop-ups through the browser
     "fullscreen": ["KEY_F"],  # most web video players, ESPN's included, toggle full screen on F
 }
 
@@ -58,7 +59,8 @@ def parse_command(obj):
     {"link": {"url": u, "save": true, "name": n}}
                               -> ("link", {...})      open a link on the TV; save it as a menu tile if asked
     {"forget": "name"}        -> ("forget", "name")   take a saved link out of the menu
-    {"adblock": {"action": "on" | "off" | "allow" | "unallow", "site": s}}
+    {"window": "id"}          -> ("window", "id")     close one open window (from GET /windows)
+    {"adblock": {"action": "on" | "off" | "allow" | "unallow" | "popups", "site": s}}
                               -> ("adblock", {...})   turn the ad blocker on/off, or leave a site alone
     """
     if not isinstance(obj, dict) or len(obj) != 1:
@@ -102,22 +104,51 @@ def parse_command(obj):
         if not isinstance(arg, str) or not arg.strip() or len(arg) > links.MAX_NAME:
             raise ValueError("forget needs a link name")
         return kind, arg
+    if kind == "window":
+        if not isinstance(arg, str) or not popups._ID.match(arg):
+            raise ValueError("window needs a window id")
+        return kind, arg
     if kind == "adblock":
         if not isinstance(arg, dict) or not set(arg) <= {"action", "site"}:
             raise ValueError("adblock needs action, and site for allow/unallow")
         action = arg.get("action")
         if action in ("on", "off"):
             return kind, {"action": action, "site": None}
+        if action == "popups":
+            if arg.get("site") not in ("on", "off"):
+                raise ValueError("popups needs site on or off")
+            return kind, {"action": action, "site": arg["site"]}
         if action in ("allow", "unallow"):
             try:
                 return kind, {"action": action, "site": adblock.clean_site(arg.get("site"))}
             except adblock.AdblockError as err:
                 raise ValueError(str(err)) from err
-        raise ValueError("adblock action must be on, off, allow or unallow")
+        raise ValueError("adblock action must be on, off, allow, unallow or popups")
     raise ValueError(f"unknown command {kind!r}")
 
 
+def close_popup(out, guard=None):
+    """Close the newest pop-up window through the browser itself, which works
+    whatever has the keyboard focus. With no pop-up window open, press Esc,
+    which closes many in-page ad overlays and leaves full screen."""
+    guard = guard or popups.GUARD
+    try:
+        closed = guard.close_popup()
+    except popups.BrowserUnavailable:
+        out.do(BUTTONS["close"])  # browser started without DevTools: fall back to Ctrl+W
+        return {"closed": "window in front"}
+    if closed:
+        return {"closed": closed["title"] or closed["url"], "windows": guard.popups()}
+    out.do(["KEY_ESC"])
+    return {"closed": None, "windows": []}
+
+
 def run_command(out, kind, arg):
+    if kind == "button" and arg == "close":
+        return close_popup(out)
+    if kind == "window":
+        popups.close(arg)
+        return {"windows": popups.GUARD.popups()}
     if kind == "button":
         out.do(BUTTONS[arg])
     elif kind == "move":
@@ -194,6 +225,11 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(200, {"ok": True})
         elif self.path == "/links":
             self._reply(200, {"links": links.list_links()})
+        elif self.path == "/windows":
+            try:
+                self._reply(200, {"windows": popups.GUARD.popups()})
+            except popups.BrowserUnavailable as err:
+                self._reply(200, {"windows": [], "note": str(err)})
         elif self.path == "/adblock":
             try:
                 self._reply(200, {"adblock": adblock.status()})
@@ -221,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             result = run_command(self.out, kind, arg)
-        except (links.LinkError, adblock.AdblockError) as err:
+        except (links.LinkError, adblock.AdblockError, popups.BrowserUnavailable) as err:
             self._reply(400, {"error": str(err)})
             return
         except OSError as err:

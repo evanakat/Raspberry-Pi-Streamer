@@ -7,6 +7,7 @@
     sudo pi-streamer-adblock allow <site>      don't block ads on one site (if it breaks)
     sudo pi-streamer-adblock unallow <site>    block ads on that site again
     sudo pi-streamer-adblock level basic|optimal|complete   how hard to filter
+    sudo pi-streamer-adblock popups on|off     close pop-up windows from other sites by itself
     sudo pi-streamer-adblock apply             send the saved settings to Chromium again
 
 The phone remote (port 8080) has the same controls under "Ad blocker".
@@ -40,10 +41,14 @@ MAX_SITES = 100
 DEFAULTS = {
     "_help": ("Ad blocking in the TV's browser (uBlock Origin Lite). enabled: true or false. "
               "level: basic, optimal or complete. allow: sites where ads are not blocked. "
+              "close_popups: close new windows from other sites by themselves. "
+              "popup_allow: sites whose windows are never closed (TV provider sign-in). "
               "Change it with: sudo pi-streamer-adblock on|off|allow <site>|unallow <site>"),
     "enabled": True,
     "level": "optimal",
     "allow": [],
+    "close_popups": True,
+    "popup_allow": ["adobe.com", "espn.com", "go.com", "disney.com", "disneyplus.com"],
 }
 
 
@@ -81,6 +86,7 @@ def read_config(path=CONFIG):
     out = dict(DEFAULTS)
     out.update({k: v for k, v in data.items() if k in DEFAULTS})
     out["enabled"] = out["enabled"] is not False
+    out["close_popups"] = out["close_popups"] is not False
     if out["level"] not in LEVELS:
         out["level"] = DEFAULTS["level"]
     allow = []
@@ -92,6 +98,15 @@ def read_config(path=CONFIG):
         if site not in allow:
             allow.append(site)
     out["allow"] = allow[:MAX_SITES]
+    popup_allow = []
+    for item in out["popup_allow"] if isinstance(out["popup_allow"], list) else []:
+        try:
+            site = clean_site(item)
+        except AdblockError:
+            continue
+        if site not in popup_allow:
+            popup_allow.append(site)
+    out["popup_allow"] = popup_allow[:MAX_SITES]
     return out
 
 
@@ -134,6 +149,7 @@ def build_policy(cfg):
                     "defaultFiltering": cfg["level"],
                     "noFiltering": list(cfg["allow"]),
                     "showBlockedCount": False,
+                    "popupBlockMode": True,
                 }
             }
         },
@@ -170,6 +186,12 @@ def change(action, site=None, path=CONFIG, policy_dirs=None, restart=restart_bro
         if host not in cfg["allow"]:
             raise AdblockError(f"{host} is not on the list of sites left alone")
         cfg["allow"].remove(host)
+    elif action == "popups":
+        if site not in ("on", "off"):
+            raise AdblockError("popups must be on or off")
+        cfg["close_popups"] = site == "on"
+        write_json(path, cfg)
+        return cfg  # the pop-up guard reads this each second; no restart needed
     elif action == "level":
         if site not in LEVELS:
             raise AdblockError("level must be basic, optimal or complete")
@@ -186,7 +208,17 @@ def change(action, site=None, path=CONFIG, policy_dirs=None, restart=restart_bro
 
 def status(path=CONFIG):
     cfg = read_config(path)
-    return {"enabled": cfg["enabled"], "level": cfg["level"], "allow": cfg["allow"]}
+    return {"enabled": cfg["enabled"], "level": cfg["level"], "allow": cfg["allow"],
+            "close_popups": cfg["close_popups"]}
+
+
+def popup_settings(path=CONFIG):
+    """For the pop-up guard: (close pop-ups?, sites whose windows stay open)."""
+    try:
+        cfg = read_config(path)
+    except AdblockError:
+        cfg = dict(DEFAULTS)
+    return cfg["close_popups"], cfg["popup_allow"] + cfg["allow"]
 
 
 USAGE = __doc__.split("\n\n")[1]
@@ -202,6 +234,7 @@ def main(argv):
         if cmd == "status" and not rest:
             s = status()
             print(f"Ad blocker: {'on' if s['enabled'] else 'off'} (uBlock Origin Lite, {s['level']} filtering)")
+            print(f"Closing pop-up windows by themselves: {'on' if s['close_popups'] else 'off'}")
             if s["allow"]:
                 print("Ads are not blocked on: " + ", ".join(s["allow"]))
             return 0
@@ -212,9 +245,11 @@ def main(argv):
             change(cmd)
             print(f"Ad blocker {cmd}. The TV's browser restarts to the menu.")
             return 0
-        if cmd in ("allow", "unallow", "level") and len(rest) == 1:
+        if cmd in ("allow", "unallow", "level", "popups") and len(rest) == 1:
             cfg = change(cmd, rest[0])
-            if cmd == "level":
+            if cmd == "popups":
+                print(f"Pop-up windows from other sites are {'closed by themselves' if cfg['close_popups'] else 'left open'}.")
+            elif cmd == "level":
                 print(f"Filtering level is now {cfg['level']}.")
             elif cmd == "allow":
                 print(f"Ads will not be blocked on {clean_site(rest[0])}.")

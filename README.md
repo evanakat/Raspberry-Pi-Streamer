@@ -171,10 +171,18 @@ sudo pi-streamer-adblock off                 # or on
 sudo pi-streamer-adblock level complete      # basic, optimal (default) or complete
 ```
 
-**Stuck pop-up?** Tap *Close pop-up* on the phone remote (it presses Ctrl+W, so
-the stream behind it stays open), or run `pi-streamer-close` over SSH.
-`pi-streamer-close --all` restarts the browser back to the menu, like *Home*.
-Chromium's own pop-up blocker is also switched on.
+**Pop-ups.** Chromium's pop-up blocker and uBO Lite's stop most of them. If a
+new window from another site still opens, the Pi closes it within a second or
+two (windows on the same site, and sign-in sites such as Adobe's TV provider
+sign-in, stay open). Turn that off with `sudo pi-streamer-adblock popups off`
+or the button on the phone remote.
+
+**Stuck pop-up?** Tap *Close pop-up* on the phone remote. It closes the newest
+pop-up window through the browser itself, so the stream behind stays open; with
+no pop-up window open it presses Esc, which closes many ads drawn inside the
+page. Any other open windows are listed under it with a *Close* button. Over
+SSH, `pi-streamer-close` does the same, and `pi-streamer-close --all` restarts
+the browser back to the menu, like *Home*.
 
 Each ad blocker change restarts the browser to the menu. Settings live in
 `/etc/pi-streamer/adblock.json`, which re-running `install.sh` keeps.
@@ -205,7 +213,7 @@ never overwrites your edited list.
 | 1080p | `install.sh` | Adds `video=HDMI-A-1:1920x1080M@60` to `cmdline.txt` |
 | TV control | `system/cec-setup.sh` | Registers as a CEC playback device, wakes the TV and switches its input |
 | Site list | `config/sites.json`, `system/build_sites.py` | Default list, and the script that checks it and feeds it to the menu |
-| Close pop-up | `system/closewin.py` | `pi-streamer-close`: closes the window in front (Ctrl+W) through the remote service |
+| Pop-ups | `system/popups.py`, `system/closewin.py` | Lists and closes browser windows through Chromium's local DevTools port; closes pop-ups from other sites; `pi-streamer-close` |
 | Ad blocker | `system/adblock.py`, `config/adblock.json` | `pi-streamer-adblock`: installs uBlock Origin Lite through a Chromium policy and sets it up |
 | Links | `system/links.py` | `pi-streamer-link`: open any link on the TV, save or remove menu tiles |
 | Menu | `menu/index.html` | The page the kiosk shows |

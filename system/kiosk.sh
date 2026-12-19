@@ -36,6 +36,8 @@ if [ -f "$PREFS" ]; then
   sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"[^"]*"/"exit_type":"Normal"/' "$PREFS" || true
 fi
 
+# The DevTools port (this Pi only, 127.0.0.1) lets the remote service list and
+# close pop-up windows, whatever has the keyboard focus.
 # cage: -d no window decorations, -s allow switching to another console (Ctrl+Alt+F2).
 exec cage -d -s -- "$BROWSER" \
   --kiosk \
@@ -51,4 +53,5 @@ exec cage -d -s -- "$BROWSER" \
   --autoplay-policy=no-user-gesture-required \
   --start-fullscreen \
   --enable-spatial-navigation \
+  --remote-debugging-port="${DEVTOOLS_PORT:-9222}" \
   "$START_PAGE"

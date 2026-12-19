@@ -41,9 +41,9 @@
     .type button { padding: 0 18px; }
     #linkform { display: grid; gap: 8px; margin-bottom: 10px; }
     #linkform .go, button.on { background: #2a5d9f; }
-    #saved, #adallow { list-style: none; padding: 0; margin: 0 0 10px; }
-    #saved li, #adallow li { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px; }
-    #saved li button, #adallow li button { min-height: 48px; text-align: left; padding: 0 14px; overflow: hidden;
+    #saved, #adallow, #popups { list-style: none; padding: 0; margin: 0 0 10px; }
+    #saved li, #adallow li, #popups li { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px; }
+    #saved li button, #adallow li button, #popups li button { min-height: 48px; text-align: left; padding: 0 14px; overflow: hidden;
       text-overflow: ellipsis; white-space: nowrap; }
     button.x, #saved li button.x, #adallow li button.x { text-align: center; padding: 0 16px; background: #2a1f24; color: #ff9a9a; }
     small { color: #6f8297; font-size: 13px; display: block; margin-top: 6px; }
@@ -58,9 +58,10 @@
     <button data-b="playpause">&#9199; Play</button>
   </div>
   <div class="row r2">
-    <button data-b="close" class="x">&#10005; Close pop-up</button>
+    <button type="button" id="closepop" class="x">&#10005; Close pop-up</button>
     <button data-b="esc">Esc</button>
   </div>
+  <ul id="popups"></ul>
 
   <div class="pad">
     <span></span><button data-b="up" data-repeat aria-label="Up">&#9650;</button><span></span>
@@ -96,6 +97,7 @@
     <input id="adsite" type="text" inputmode="url" placeholder="Site that breaks (e.g. espn.com)" autocapitalize="off" autocorrect="off" spellcheck="false">
     <button type="submit">Allow ads</button>
   </form>
+  <button type="button" id="autopop" style="width:100%;margin-bottom:10px">Close pop-ups by themselves: on</button>
   <ul id="adallow"></ul>
   <small id="adstate">Blocks ads and pop-ups with uBlock Origin Lite. If a site won't play, allow ads on just that site. Changes restart the TV's browser to the menu.</small>
 
@@ -271,12 +273,20 @@
     const adOn = document.getElementById("adon");
     const adOff = document.getElementById("adoff");
     const adAllow = document.getElementById("adallow");
+    const autoPop = document.getElementById("autopop");
+    autoPop.addEventListener("click", () => {
+      const on = !autoPop.dataset.on;
+      adblock({ action: "popups", site: on ? "on" : "off" }, on ? "Pop-ups from other sites close by themselves" : "Pop-ups are left open");
+    });
     function showAdblock(a) {
       if (!a) return;
       adOn.className = a.enabled ? "on" : "";
       adOff.className = a.enabled ? "" : "on";
       adOn.setAttribute("aria-pressed", a.enabled);
       adOff.setAttribute("aria-pressed", !a.enabled);
+      autoPop.textContent = "Close pop-ups by themselves: " + (a.close_popups ? "on" : "off");
+      autoPop.className = a.close_popups ? "on" : "";
+      autoPop.dataset.on = a.close_popups ? "1" : "";
       adAllow.innerHTML = "";
       a.allow.forEach(site => {
         const li = document.createElement("li");
@@ -305,6 +315,42 @@
       adblock({ action: "allow", site: box.value.trim() }, "Ads allowed on that site").then(() => { box.value = ""; });
     });
     fetch("/adblock").then(r => r.json()).then(j => showAdblock(j.adblock)).catch(() => {});
+    // Pop-ups: close the newest one, or any open window from the list.
+    const popList = document.getElementById("popups");
+    function showWindows(list) {
+      popList.innerHTML = "";
+      (list || []).forEach(w => {
+        const li = document.createElement("li");
+        const name = document.createElement("button");
+        name.textContent = "Open window: " + (w.title || w.url);
+        name.disabled = true;
+        const del = document.createElement("button");
+        del.className = "x";
+        del.textContent = "\u2715 Close";
+        del.setAttribute("aria-label", "Close " + (w.title || w.url));
+        del.addEventListener("click", () => {
+          buzz();
+          send({ window: w.id }).then(j => { showWindows(j.windows); setStatus("Closed"); })
+            .catch(err => setStatus(err.message, true));
+        });
+        li.append(name, del);
+        popList.appendChild(li);
+      });
+    }
+    function refreshWindows() {
+      if (document.hidden) return;
+      fetch("/windows").then(r => r.json()).then(j => showWindows(j.windows)).catch(() => {});
+    }
+    document.getElementById("closepop").addEventListener("click", () => {
+      buzz();
+      send({ button: "close" }).then(j => {
+        showWindows(j.windows);
+        setStatus(j.closed ? "Closed pop-up" : "No pop-up window open; pressed Esc");
+      }).catch(err => setStatus(err.message, true));
+    });
+    refreshWindows();
+    setInterval(refreshWindows, 3000);
+    document.addEventListener("visibilitychange", refreshWindows);
   </script>
 </body>
 </html>
