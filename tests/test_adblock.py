@@ -87,7 +87,8 @@ class ChangeTest(unittest.TestCase):
     def test_bad_config_values_fall_back(self):
         with open(self.cfg, "w") as f:
             json.dump({"enabled": "yes", "level": "huge", "allow": ["espn.com", "not a site", 5]}, f)
-        self.assertEqual(adblock.status(self.cfg), {"enabled": True, "level": "optimal", "allow": ["espn.com"]})
+        self.assertEqual(adblock.status(self.cfg), {"enabled": True, "level": "optimal", "allow": ["espn.com"],
+                                                     "close_popups": True})
 
     def test_typo_in_config(self):
         with open(self.cfg, "w") as f:
@@ -137,7 +138,16 @@ class ClosePopupTest(unittest.TestCase):
         self.addCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
-        self.assertEqual(closewin.press("close", port=server.server_address[1]), {"ok": True})
+        import popups
+
+        def no_browser():
+            raise popups.BrowserUnavailable("not running")
+        old = popups.GUARD.list_windows
+        popups.GUARD.list_windows = no_browser
+        self.addCleanup(setattr, popups.GUARD, "list_windows", old)
+        # Without the browser's DevTools port, Close falls back to pressing Ctrl+W.
+        self.assertEqual(closewin.press("close", port=server.server_address[1]),
+                         {"ok": True, "closed": "window in front"})
         self.assertEqual(pressed, [["KEY_LEFTCTRL", "KEY_W"]])
 
     def test_port_from_env_file(self):

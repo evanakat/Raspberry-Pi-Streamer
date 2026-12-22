@@ -1,6 +1,14 @@
 {
-  "_help": "Ad blocking in the TV's browser (uBlock Origin Lite). enabled: true or false. level: basic, optimal or complete. allow: sites where ads are not blocked. Change it with: sudo pi-streamer-adblock on|off|allow <site>|unallow <site>",
+  "_help": "Ad blocking in the TV's browser (uBlock Origin Lite). enabled: true or false. level: basic, optimal or complete. allow: sites where ads are not blocked. close_popups: close new windows from other sites by themselves. popup_allow: sites whose windows are never closed (TV provider sign-in). Change it with: sudo pi-streamer-adblock on|off|allow <site>|unallow <site>",
   "enabled": true,
   "level": "optimal",
-  "allow": []
+  "allow": [],
+  "close_popups": true,
+  "popup_allow": [
+    "adobe.com",
+    "espn.com",
+    "go.com",
+    "disney.com",
+    "disneyplus.com"
+  ]
 }

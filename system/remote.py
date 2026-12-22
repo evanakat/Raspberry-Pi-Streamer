@@ -191,6 +191,11 @@ def main():
                         log=lambda m: print(m, flush=True))
     threads.append(start(follower.run_forever, "cec-direct"))
 
+    # Close pop-up windows from other sites by themselves (pi-streamer-adblock popups on|off).
+    import adblock
+    import popups
+    start(lambda: popups.GUARD.run_forever(adblock.popup_settings), "popup-guard")
+
     if os.environ.get("WEB_REMOTE", "on").strip().lower() not in ("off", "0", "no", "false"):
         import webremote
         port = int(os.environ.get("WEB_REMOTE_PORT", "8080"))

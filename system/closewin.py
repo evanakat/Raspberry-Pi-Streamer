@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Close the pop-up window (or tab) in front on the TV, leaving the stream behind it.
+"""Close a pop-up window on the TV, leaving the stream behind it.
 
-    pi-streamer-close          close the window in front (like Ctrl+W)
+    pi-streamer-close          close the newest pop-up window (or press Esc if there is none)
     pi-streamer-close --all    restart the browser and go back to the menu
 
-It asks the remote service (the phone remote on this Pi) to press Ctrl+W, so
-it works over SSH without a keyboard plugged in.
+It asks the remote service (the phone remote on this Pi), which closes the
+window through the browser itself, so it works over SSH without a keyboard.
 """
 import json
 import os
@@ -55,12 +55,15 @@ def main(argv):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     try:
-        press("close")
+        result = press("close")
     except (urllib.error.URLError, OSError, ValueError) as err:
         print(f"pi-streamer-close: the remote service isn't answering ({err}).", file=sys.stderr)
         print("Use pi-streamer-close --all to restart the browser instead.", file=sys.stderr)
         return 1
-    print("Closed the window in front. If it was the last one, the menu comes back.")
+    if result.get("closed"):
+        print(f"Closed: {result['closed']}")
+    else:
+        print("No pop-up window was open, so it pressed Esc (closes many ads drawn inside the page).")
     return 0
 
 
