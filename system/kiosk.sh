@@ -20,7 +20,7 @@ python3 "${APP_DIR}/system/build_sites.py" \
 # Send sound to the TV over HDMI (whichever port it is on). Runs in the
 # background so the menu is not held up while PipeWire starts.
 mkdir -p "${HOME}/.cache"
-python3 "${APP_DIR}/system/audio.py" >"${HOME}/.cache/pi-streamer-audio.log" 2>&1 &
+python3 "${APP_DIR}/system/audio.py" --start >"${HOME}/.cache/pi-streamer-audio.log" 2>&1 &
 
 # A link sent from the phone remote or pi-streamer-link opens instead of the
 # menu, once. Home (which restarts Chromium) brings the menu back.

@@ -13,6 +13,7 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import adblock
+import audio
 import links
 import popups
 from vinput import GO_HOME
@@ -55,6 +56,8 @@ def parse_command(obj):
     {"move": [dx, dy]}        -> ("move", (dx, dy))   mouse, clamped to +-400
     {"click": "left"}         -> ("click", "left")
     {"scroll": n}             -> ("scroll", n)        wheel clicks, +down, clamped to +-15
+    {"volume": "up" | "down" | "mute"}
+                              -> ("volume", "up")     change the TV sound's volume
     {"text": "hello"}         -> ("text", "hello")    up to 200 characters
     {"link": {"url": u, "save": true, "name": n}}
                               -> ("link", {...})      open a link on the TV; save it as a menu tile if asked
@@ -82,6 +85,10 @@ def parse_command(obj):
         if not isinstance(arg, (int, float)):
             raise ValueError("scroll needs a number")
         return kind, clamp(arg, -15, 15)
+    if kind == "volume":
+        if arg not in ("up", "down", "mute"):
+            raise ValueError("volume needs up, down or mute")
+        return kind, arg
     if kind == "text":
         if not isinstance(arg, str) or len(arg) > MAX_TEXT:
             raise ValueError(f"text must be at most {MAX_TEXT} characters")
@@ -157,6 +164,8 @@ def run_command(out, kind, arg):
         out.click(arg)
     elif kind == "scroll":
         out.scroll(arg)
+    elif kind == "volume":
+        return audio.change_volume(arg)
     elif kind == "text":
         return {"skipped": out.type_text(arg)}
     elif kind == "link":
@@ -225,6 +234,11 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(200, {"ok": True})
         elif self.path == "/links":
             self._reply(200, {"links": links.list_links()})
+        elif self.path == "/volume":
+            try:
+                self._reply(200, audio.volume_status())
+            except audio.AudioError as err:
+                self._reply(200, {"volume": None, "note": str(err)})
         elif self.path == "/windows":
             try:
                 self._reply(200, {"windows": popups.GUARD.popups()})
@@ -257,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             result = run_command(self.out, kind, arg)
-        except (links.LinkError, adblock.AdblockError, popups.BrowserUnavailable) as err:
+        except (links.LinkError, adblock.AdblockError, audio.AudioError, popups.BrowserUnavailable) as err:
             self._reply(400, {"error": str(err)})
             return
         except OSError as err:

@@ -118,7 +118,7 @@ Open **http://&lt;pi-address&gt;:8080** on a phone on the same Wi-Fi
 (`pi-streamer-doctor` prints the exact address; `hostname -I` shows the Pi's
 IP). Add it to your home screen so it opens like an app.
 
-It has the arrows, OK, Back, Home, Play/Pause and scroll buttons, a touchpad
+It has the arrows, OK, Back, Home, Play/Pause, volume and scroll buttons, a touchpad
 (drag to move the pointer, tap to click, drag the strip on the right to
 scroll), and a text box that types on the TV, which is the easiest way to
 sign in to ESPN.
@@ -135,6 +135,15 @@ the Pi sees it as a keyboard and mouse. Search for "2.4G air mouse remote"
 need pairing. They have arrows, OK, Back and Home buttons and a motion
 pointer, so you can also click things the arrows can't reach. Home opens the
 Pi Streamer menu (set by `config/chromium-policy.json`).
+
+### Volume
+
+*Vol −*, *Mute* and *Vol +* on the phone remote change the Pi's volume, and so
+do the volume keys on a USB keyboard or air mouse. The Pi starts at 100% after
+a reboot and keeps your level when you press Home or open a link. The TV's own
+volume is separate and works on top: use the TV's remote for that. At 100% the
+Pi can't go louder, so turn the TV up. Over SSH: `pi-streamer-audio up`,
+`down`, `mute` or a number such as `pi-streamer-audio 40`.
 
 ## Opening your own links
 
@@ -244,7 +253,7 @@ never overwrites your edited list.
 | CEC answers | `system/cecfollower.py` | Answers the TV's CEC questions (menu, power, active input) and reads its buttons directly |
 | Phone remote | `system/webremote.py`, `system/web-remote.html` | The remote page on port 8080 |
 | Remote settings | `config/remote.env` | Copied to `/etc/pi-streamer/remote.env`; phone remote port, CEC options |
-| Sound | `system/audio.py` | Sends sound to the TV's HDMI port through PipeWire (`pi-streamer-audio`) |
+| Sound | `system/audio.py` | Sends sound to the TV's HDMI port through PipeWire, and changes the volume (`pi-streamer-audio`) |
 
 SSH logins are not affected by the kiosk; it only runs on the physical console.
 
