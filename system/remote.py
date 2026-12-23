@@ -18,6 +18,9 @@ Buttons reach this service two ways, and it uses whichever works:
   2. reading CEC messages directly (cecfollower.py), which also answers the
      TV's questions so TVs that are picky (Hisense, LG, ...) list the Pi.
 
+Volume up, down and mute on a USB keyboard or air mouse change the volume of
+the Pi's sound (audio.py); nothing else on the Pi listens to those keys.
+
 The same service also runs the phone remote (webremote.py): a web page on
 port 8080 that any phone on the home Wi-Fi can open.
 
@@ -29,6 +32,7 @@ Runs as root from pi-streamer-remote.service. Settings, all optional, in
 """
 import os
 import re
+import select
 import sys
 import threading
 import time
@@ -67,6 +71,8 @@ KEYMAP = {
 # Keys that should keep repeating while the button is held.
 REPEATABLE = {"KEY_UP", "KEY_DOWN", "KEY_LEFT", "KEY_RIGHT", "KEY_CHANNELUP", "KEY_CHANNELDOWN",
               "KEY_PAGEUP", "KEY_PAGEDOWN"}
+
+VOLUME_KEYS = {"KEY_VOLUMEUP": "up", "KEY_VOLUMEDOWN": "down", "KEY_MUTE": "mute"}
 
 DEVICE_NAME = re.compile(r"cec|hdmi", re.IGNORECASE)
 
@@ -161,6 +167,76 @@ class CecKeys:
             time.sleep(2)
 
 
+def volume_action(key_name, value):
+    """"up", "down", "mute" or None for one input event. Up and down repeat while held."""
+    what = VOLUME_KEYS.get(key_name)
+    if value == 1 or (value == 2 and what != "mute"):
+        return what
+    return None
+
+
+class VolumeKeys:
+    """Makes the volume keys on USB keyboards and air mice work.
+
+    Only listens (no grab), so every other key still reaches Chromium. Skips
+    our own virtual keyboard, and CEC: a TV handles its own volume buttons.
+    """
+
+    RESCAN = 5  # seconds between looks for newly plugged-in devices
+
+    def __init__(self, evdev, change, log=print):
+        self.evdev = evdev
+        self.change = change
+        self.log = log
+        self.devices = {}
+
+    def rescan(self):
+        e = self.evdev.ecodes
+        for path in self.evdev.list_devices():
+            if path in self.devices:
+                continue
+            try:
+                dev = self.evdev.InputDevice(path)
+                keys = dev.capabilities().get(e.EV_KEY, [])
+            except OSError:  # unplugged just now
+                continue
+            name = dev.name or ""
+            if (e.KEY_VOLUMEUP in keys
+                    and not name.startswith("pi-streamer") and not DEVICE_NAME.search(name)):
+                self.log(f"pi-streamer-remote: volume keys from {path} ({name})")
+                self.devices[path] = dev
+            else:
+                dev.close()
+
+    def handle(self, dev):
+        e = self.evdev.ecodes
+        for event in dev.read():
+            if event.type != e.EV_KEY:
+                continue
+            name = e.KEY.get(event.code)
+            names = name if isinstance(name, (list, tuple)) else [name]  # KEY_MUTE is also KEY_MIN_INTERESTING
+            what = next((w for w in (volume_action(n, event.value) for n in names) if w), None)
+            if what:
+                try:
+                    self.change(what)
+                except Exception as err:  # no sound server yet, TV off: keep listening
+                    self.log(f"pi-streamer-remote: volume {what}: {err}")
+
+    def run_forever(self):
+        while True:
+            self.rescan()
+            if not self.devices:
+                time.sleep(self.RESCAN)
+                continue
+            ready, _, _ = select.select(list(self.devices.values()), [], [], self.RESCAN)
+            for dev in ready:
+                try:
+                    self.handle(dev)
+                except OSError:  # unplugged
+                    self.devices.pop(dev.path, None)
+                    dev.close()
+
+
 def start(target, name):
     t = threading.Thread(target=target, name=name, daemon=True)
     t.start()
@@ -190,6 +266,10 @@ def main():
                         lambda name, value: cec.press(name, value, "direct"),
                         log=lambda m: print(m, flush=True))
     threads.append(start(follower.run_forever, "cec-direct"))
+
+    import audio
+    volume = VolumeKeys(evdev, audio.change_volume, log=lambda m: print(m, flush=True))
+    threads.append(start(volume.run_forever, "volume-keys"))
 
     # Close pop-up windows from other sites by themselves (pi-streamer-adblock popups on|off).
     import adblock

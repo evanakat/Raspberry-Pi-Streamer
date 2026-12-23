@@ -35,6 +35,23 @@ class ActionForTest(unittest.TestCase):
         self.assertEqual(remote.action_for("KEY_NUMERIC_7", 1), ["KEY_7"])
 
 
+class VolumeKeysTest(unittest.TestCase):
+    def test_volume_keys(self):
+        self.assertEqual(remote.volume_action("KEY_VOLUMEUP", 1), "up")
+        self.assertEqual(remote.volume_action("KEY_VOLUMEDOWN", 2), "down")
+        self.assertEqual(remote.volume_action("KEY_MUTE", 1), "mute")
+        self.assertIsNone(remote.volume_action("KEY_MUTE", 2))
+        self.assertIsNone(remote.volume_action("KEY_VOLUMEUP", 0))
+        self.assertIsNone(remote.volume_action("KEY_A", 1))
+
+    def test_a_failed_change_does_not_stop_listening(self):
+        ecodes = mock.Mock(EV_KEY=1, KEY={113: ["KEY_MIN_INTERESTING", "KEY_MUTE"], 115: "KEY_VOLUMEUP"})
+        change = mock.Mock(side_effect=[RuntimeError("no sound yet"), None])
+        keys = remote.VolumeKeys(mock.Mock(ecodes=ecodes), change, log=lambda m: None)
+        keys.handle(mock.Mock(read=lambda: [mock.Mock(type=1, code=113, value=1), mock.Mock(type=1, code=115, value=1)]))
+        self.assertEqual(change.call_args_list, [mock.call("mute"), mock.call("up")])
+
+
 class FakeOut:
     def __init__(self):
         self.actions = []

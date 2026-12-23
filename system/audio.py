@@ -1,40 +1,59 @@
 #!/usr/bin/env python3
-"""Send all sound to the TV over HDMI.
+"""Send all sound to the TV over HDMI, and turn it up or down.
 
 Raspberry Pi OS Lite ships no sound server, and its default ALSA card on a
 Pi 4 is the 3.5 mm headphone jack, so a browser plays sound to the jack and
 the TV stays silent. install.sh adds PipeWire; this script then picks the
 HDMI output for whichever port the TV is plugged into (HDMI 0 or HDMI 1),
-makes it the default, unmutes it and turns it up to 100% (the TV's own
-volume then controls loudness).
+makes it the default, unmutes it and turns it up to 100%.
 
-  pi-streamer-audio            pick the TV's HDMI output (run by kiosk.sh)
+  pi-streamer-audio            pick the TV's HDMI output, unmuted, at 100%
+  pi-streamer-audio --start    the same, but only resets the volume once per
+                               boot (run by kiosk.sh each time Chromium starts)
   pi-streamer-audio --status   show what it would pick, change nothing
+  pi-streamer-audio up|down|mute|<0-100>   change the volume
 
-Runs as the kiosk user, since PipeWire runs per user.
+The phone remote and the volume keys on keyboards and air mice (remote.py)
+use change_volume() below.
+
+PipeWire runs per user, so when this runs as root (the remote service) it
+talks to the kiosk user's PipeWire.
 """
 import glob
+import os
+import pwd
 import re
 import subprocess
 import sys
+import threading
 import time
 
 # Pi 4 HDMI controllers, as they show up in PipeWire sink names.
 PORT_HINTS = {0: ("vc4-hdmi-0", "vc4hdmi0", "fef00700"), 1: ("vc4-hdmi-1", "vc4hdmi1", "fef05700")}
 WAIT_SECONDS = 20
+STEP = 5  # percent per volume press
+# install.sh makes this folder and gives it to the kiosk user.
+STATE_DIR = os.environ.get("PI_STREAMER_KIOSK_STATE", "/var/lib/pi-streamer/kiosk")
+_LOCK = threading.Lock()  # quick presses arrive on several threads
+
+
+class AudioError(Exception):
+    pass
 
 
 def parse_sinks(text):
-    """Turn `pactl list sinks` output into a list of {name, mute, text}."""
+    """Turn `pactl list sinks` output into a list of {name, mute, volume, text}."""
     sinks = []
     for block in re.split(r"^Sink #", text, flags=re.M)[1:]:
         name = re.search(r"^\s*Name:\s*(\S+)", block, re.M)
         if not name:
             continue
         mute = re.search(r"^\s*Mute:\s*(\S+)", block, re.M)
+        volume = re.search(r"^\s*Volume:.*?(\d+)%", block, re.M)
         sinks.append({
             "name": name.group(1),
             "mute": bool(mute and mute.group(1) == "yes"),
+            "volume": int(volume.group(1)) if volume else None,
             "text": block.lower(),
         })
     return sinks
@@ -76,8 +95,24 @@ def pick_sink(sinks, ports):
     return hdmi[0] if hdmi else None
 
 
+def user_options():
+    """How to run pactl: as root, become the kiosk user, whose PipeWire it is."""
+    env = {**os.environ, "LC_ALL": "C"}  # the output is parsed, so keep it in English
+    if os.geteuid() != 0:
+        return {"env": env}
+    try:
+        user = pwd.getpwuid(os.stat(STATE_DIR).st_uid)
+    except (OSError, KeyError):
+        return {"env": env}
+    if user.pw_uid == 0:
+        return {"env": env}
+    env.update(HOME=user.pw_dir, USER=user.pw_name, LOGNAME=user.pw_name,
+               XDG_RUNTIME_DIR=f"/run/user/{user.pw_uid}")
+    return {"env": env, "user": user.pw_uid, "group": user.pw_gid, "extra_groups": [], "cwd": "/"}
+
+
 def pactl(*args):
-    return subprocess.run(["pactl", *args], capture_output=True, text=True, timeout=10)
+    return subprocess.run(["pactl", *args], capture_output=True, text=True, timeout=10, **user_options())
 
 
 def get_sinks():
@@ -100,7 +135,93 @@ def enable_hdmi_profiles():
             pactl("set-card-profile", fields[1], "output:hdmi-stereo")
 
 
+def tv_sink():
+    """The TV's sound output, or AudioError with what to do about it."""
+    sinks = get_sinks()
+    if sinks is None:
+        raise AudioError("the Pi's sound server isn't answering; run pi-streamer-doctor")
+    sink = pick_sink(sinks, connected_ports())
+    if not sink:
+        raise AudioError("no HDMI sound output found; check the TV is on, then run pi-streamer-doctor")
+    return sink
+
+
+def volume_status():
+    sink = tv_sink()
+    return {"volume": sink["volume"], "muted": sink["mute"]}
+
+
+def change_volume(what):
+    """what: "up", "down", "mute" (on/off) or a percentage. Returns the new status.
+
+    Turning the volume up or setting it also unmutes, like a TV does.
+    """
+    with _LOCK:
+        sink = tv_sink()
+        now, muted = sink["volume"], sink["mute"]
+        if now is None:
+            now = 100
+        if what == "mute":
+            level, muted = now, not muted
+        elif what == "up":
+            level, muted = now + STEP, False
+        elif what == "down":
+            level = now - STEP
+        else:
+            level, muted = int(what), False
+        level = max(0, min(100, level))
+        commands = [("set-sink-mute", sink["name"], "1" if muted else "0")]
+        if level != sink["volume"]:
+            commands.insert(0, ("set-sink-volume", sink["name"], f"{level}%"))
+        for command in commands:
+            try:
+                out = pactl(*command)
+            except (OSError, subprocess.TimeoutExpired) as err:
+                raise AudioError(f"could not change the volume: {err}") from err
+            if out.returncode != 0:
+                raise AudioError(f"could not change the volume: {out.stderr.strip()}")
+        return {"volume": level, "muted": muted}
+
+
+def first_start(sink_name, marker=None):
+    """True the first time this boot that the kiosk starts with this output.
+
+    Home and opening a link restart Chromium and with it kiosk.sh; the volume
+    you picked should survive that. The marker lives in /run, so a reboot
+    always gets back to full volume, unmuted.
+    """
+    marker = marker or os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}",
+                                    "pi-streamer-audio-started")
+    try:
+        with open(marker) as f:
+            if f.read() == sink_name:
+                return False
+    except OSError:
+        pass
+    try:
+        with open(marker, "w") as f:
+            f.write(sink_name)
+    except OSError:
+        pass
+    return True
+
+
+def volume_command(what):
+    try:
+        now = change_volume(what)
+    except AudioError as err:
+        print(f"pi-streamer-audio: {err}", file=sys.stderr)
+        return 1
+    print(f"Volume {now['volume']}%{' (muted)' if now['muted'] else ''}")
+    return 0
+
+
 def main(argv):
+    if len(argv) == 1 and (argv[0] in ("up", "down", "mute") or re.fullmatch(r"\d{1,3}", argv[0])):
+        return volume_command(argv[0])
+    if not set(argv) <= {"--status", "--start"}:
+        print("usage: pi-streamer-audio [--start | --status | up | down | mute | 0-100]", file=sys.stderr)
+        return 2
     status_only = "--status" in argv
     ports = connected_ports()
     print(f"TV detected on: {', '.join(f'HDMI {p}' for p in ports) or 'no HDMI port'}")
@@ -133,8 +254,9 @@ def main(argv):
         print(f"Would send sound to {where}: {sink['name']}")
         return 0
     pactl("set-default-sink", sink["name"])
-    pactl("set-sink-mute", sink["name"], "0")
-    pactl("set-sink-volume", sink["name"], "100%")
+    if "--start" not in argv or first_start(sink["name"]):
+        pactl("set-sink-mute", sink["name"], "0")
+        pactl("set-sink-volume", sink["name"], "100%")
     print(f"Sound goes to {where}: {sink['name']}")
     return 0
 

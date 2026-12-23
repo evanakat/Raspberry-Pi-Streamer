@@ -5,6 +5,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "system"))
 import vinput  # noqa: E402
@@ -98,6 +99,15 @@ class ServerTest(unittest.TestCase):
 
     def test_text_reports_skipped(self):
         self.assertEqual(self.post({"text": "café"}), (200, {"ok": True, "skipped": 1}))
+
+    def test_volume(self):
+        with mock.patch.object(webremote.audio, "change_volume",
+                               return_value={"volume": 55, "muted": False}) as change:
+            self.assertEqual(self.post({"volume": "up"}), (200, {"ok": True, "volume": 55, "muted": False}))
+            change.assert_called_once_with("up")
+            self.assertEqual(self.post({"volume": "loud"})[0], 400)
+        with mock.patch.object(webremote.audio, "change_volume", side_effect=webremote.audio.AudioError("no TV")):
+            self.assertEqual(self.post({"volume": "up"}), (400, {"error": "no TV"}))
 
     def test_header_required(self):
         code, _ = self.post({"button": "ok"}, header=False)

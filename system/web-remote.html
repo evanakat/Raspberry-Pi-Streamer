@@ -57,6 +57,11 @@
     <button data-b="home" class="home">&#8962; Home</button>
     <button data-b="playpause">&#9199; Play</button>
   </div>
+  <div class="row r3">
+    <button data-vol="down" data-repeat aria-label="Volume down">&#128265; Vol &minus;</button>
+    <button data-vol="mute" id="mute">Mute</button>
+    <button data-vol="up" data-repeat aria-label="Volume up">&#128266; Vol +</button>
+  </div>
   <div class="row r2">
     <button type="button" id="closepop" class="x">&#10005; Close pop-up</button>
     <button data-b="esc">Esc</button>
@@ -153,20 +158,39 @@
 
     function buzz() { if (navigator.vibrate) navigator.vibrate(15); }
 
-    // Buttons: tap sends once; arrows and scroll keep sending while held.
-    document.querySelectorAll("button[data-b], button[data-scroll], button[data-click]").forEach(btn => {
+    // Volume: the Mute button shows the level, and lights up while muted.
+    const muteBtn = document.getElementById("mute");
+    function showVolume(v, say) {
+      if (typeof v.volume !== "number") return;
+      muteBtn.textContent = v.muted ? "Muted" : "Mute (" + v.volume + "%)";
+      muteBtn.classList.toggle("on", v.muted);
+      muteBtn.setAttribute("aria-pressed", v.muted);
+      if (say) setStatus(v.muted ? "Muted" : "Volume " + v.volume + "%");
+    }
+    function refreshVolume() {
+      if (document.hidden) return;
+      fetch("/volume").then(r => r.json()).then(j => showVolume(j)).catch(() => {});
+    }
+    refreshVolume();
+    document.addEventListener("visibilitychange", refreshVolume);
+
+    // Buttons: tap sends once; arrows, volume and scroll keep sending while held.
+    document.querySelectorAll("button[data-b], button[data-vol], button[data-scroll], button[data-click]").forEach(btn => {
       const cmd = btn.dataset.b ? { button: btn.dataset.b }
+        : btn.dataset.vol ? { volume: btn.dataset.vol }
         : btn.dataset.scroll ? { scroll: Number(btn.dataset.scroll) }
         : { click: btn.dataset.click };
+      const go = () => send(cmd).then(j => { if (btn.dataset.vol) showVolume(j, true); })
+        .catch(err => { if (btn.dataset.vol) setStatus(err.message, true); });
       let timer = null;
       const stop = () => { clearTimeout(timer); clearInterval(timer); timer = null; btn.classList.remove("down"); };
       btn.addEventListener("pointerdown", ev => {
         ev.preventDefault();
         buzz();
         btn.classList.add("down");
-        send(cmd).catch(() => {});
+        go();
         if (btn.hasAttribute("data-repeat")) {
-          timer = setTimeout(() => { timer = setInterval(() => send(cmd).catch(() => {}), 120); }, 400);
+          timer = setTimeout(() => { timer = setInterval(go, 120); }, 400);
         }
       });
       ["pointerup", "pointerleave", "pointercancel"].forEach(t => btn.addEventListener(t, stop));
